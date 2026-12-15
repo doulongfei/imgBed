@@ -139,7 +139,10 @@
             <h1 class="title" data-entry-idle>
                 <span class="title-crayon-text" aria-hidden="true">{{ headerTitle }}</span>
                 <span class="title-base-text">
-                    <a class="main-title" :href="userConfig?.logoLink || 'https://github.com/doulongfei/imgBed'" target="_blank" rel="noopener noreferrer" >{{ ownerName }}</a>
+                    <a class="main-title" :href="userConfig?.logoLink || 'https://github.com/doulongfei/imgBed'" target="_blank" rel="noopener noreferrer">
+                        <SiteWordmark v-if="showWordmark" :alt="ownerName" />
+                        <template v-else>{{ ownerName }}</template>
+                    </a>
                 </span>
             </h1>
         </div>
@@ -259,6 +262,8 @@ import UploadForm from '@/components/upload/UploadForm.vue'
 import { ordinaryNameType } from '@/utils/aiSettings'
 import Footer from '@/components/Footer.vue'
 import ToggleDark from '@/components/ToggleDark.vue'
+import SiteWordmark from '@/components/SiteWordmark.vue'
+import { useWordmark } from '@/utils/siteBrand'
 import Logo from '@/components/Logo.vue'
 import { setLocale } from '@/locales'
 import UploadHistory from '@/components/upload/UploadHistory.vue'
@@ -380,6 +385,7 @@ export default {
         }
     },
     computed: {
+        showWordmark() { return useWordmark(this.userConfig) },
         ...mapGetters(['userConfig', 'uploadCopyUrlForm', 'compressConfig', 'storeUploadChannel', 'storeChannelName', 'storeUploadNameType', 'customUrlSettings', 'storeAutoRetry', 'storeUploadMethod', 'storeUploadFolder', 'storeExpire']),
         // 文件有效期（未开启或后端不支持时为 undefined）
         fileExpiry() {
@@ -475,6 +481,7 @@ export default {
         UploadForm,
         Footer,
         ToggleDark,
+        SiteWordmark,
         Logo,
         UploadHistory,
         UploadSettingsDialog,

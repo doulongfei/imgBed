@@ -10,11 +10,13 @@
         :class="logoClasses"
         :alt="alt || userConfig?.ownerName || 'lfdou'"
         :src="logoUrl"
+        @error="fallbackToLocal"
     />
   </a>
 </template>
 
 <script>
+import { isBrandAsset } from '@/utils/siteBrand'
 import { mapGetters } from 'vuex'
 
 export default {
@@ -64,6 +66,14 @@ export default {
       default: false
     }
   },
+  methods: {
+    fallbackToLocal(event) {
+      const img = event.currentTarget
+      if (isBrandAsset(img.getAttribute('src'), 'lfdou-icon.png')) {
+        img.src = '/static/media/lfdou-icon.svg'
+      }
+    }
+  },
   computed: {
     ...mapGetters(['userConfig']),
     logoUrl() {
@@ -82,6 +92,7 @@ export default {
     logoClasses() {
       return {
         'logo': true,
+        'logo--brand': isBrandAsset(this.logoUrl, 'lfdou-icon.png'),
         [`logo--${this.position}`]: true,
         [`logo--${this.size}`]: true,
         'logo--hover-enabled': this.enableHover
@@ -141,6 +152,13 @@ export default {
 .logo--large {
   height: 90px;
   width: 90px;
+}
+
+.logo.logo--brand {
+  width: clamp(36px, 4vw, 50px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 0;
 }
 
 /* 悬停动画 */

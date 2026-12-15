@@ -4,7 +4,10 @@
         <LanguageSwitcher class="language-switcher" data-entry="down" data-entry-group="login-tools"/>
         <Logo :useConfigLink="true" />
         <div class="login-container" data-entry="up">
-            <h1 class="login-title" tabindex="0">{{ title }}</h1>
+            <h1 class="login-title" tabindex="0" :class="{ branded: showWordmark }">
+                <SiteWordmark v-if="showWordmark" :alt="isAdmin ? 'lfdou' : title" />
+                <span v-if="!showWordmark || isAdmin">{{ title }}</span>
+            </h1>
             
             <!-- 动态渲染输入字段 -->
             <div v-for="(field, index) in fields" :key="field.key" class="input-container">
@@ -52,6 +55,8 @@
 import Footer from '@/components/Footer.vue';
 import ToggleDark from '@/components/ToggleDark.vue';
 import LanguageSwitcher from '@/components/LanguageSwitcher.vue';
+import SiteWordmark from '@/components/SiteWordmark.vue'
+import { useWordmark } from '@/utils/siteBrand'
 import Logo from '@/components/Logo.vue';
 import { mapGetters } from 'vuex';
 import backgroundManager from '@/mixins/backgroundManager';
@@ -101,6 +106,7 @@ export default {
         }
     },
     computed: {
+        showWordmark() { return useWordmark(this.userConfig) },
         ...mapGetters(['userConfig']),
         computedSubmitText() {
             return this.submitText || this.$t('login.submit');
@@ -131,6 +137,7 @@ export default {
         Footer,
         ToggleDark,
         LanguageSwitcher,
+        SiteWordmark,
         Logo
     },
     mounted() {
@@ -264,6 +271,15 @@ export default {
     .login-title {
         font-size: 1.5rem;
     }
+}
+
+.login-title.branded {
+    display: grid;
+    justify-items: center;
+    gap: 14px;
+    margin: 0 0 8px;
+    font: 600 1.1rem/1.35 "Noto Sans SC", sans-serif;
+    letter-spacing: 1px;
 }
 
 .login-title:hover,

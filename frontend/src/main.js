@@ -9,6 +9,7 @@ import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
 import fontAwesomeIcons from './utils/fontawesomeIcons';
 
 import App from './App.vue'
+import { siteIcons } from './utils/siteBrand'
 import router from './router'
 import store from './store'
 import i18n, { initializeLocale } from './locales'
@@ -89,14 +90,15 @@ const presetSiteIcon = (isDarkMode, userConfig) => {
     appleIconLink.rel = 'apple-touch-icon';
     maskIconLink.rel = 'mask-icon';
 
-    if (isDarkMode) {
-        iconLink.href = userConfig?.siteIcon || '/static/media/logo-dark.png';
-        appleIconLink.href = userConfig?.siteIcon || '/static/media/logo-dark.png';
-        maskIconLink.href = userConfig?.siteIcon || '/static/media/logo-dark.png';
-    } else {
-        iconLink.href = userConfig?.siteIcon || '/static/media/logo.png';
-        appleIconLink.href = userConfig?.siteIcon || '/static/media/logo.png';
-        maskIconLink.href = userConfig?.siteIcon || '/static/media/logo.png';
+    const icons = siteIcons(userConfig?.siteIcon, isDarkMode);
+    iconLink.href = icons.icon;
+    appleIconLink.href = icons.touch;
+    maskIconLink.href = icons.mask;
+    if (icons.branded) {
+        iconLink.type = 'image/x-icon';
+        iconLink.addEventListener('error', () => { iconLink.href = '/favicon.ico'; }, { once: true });
+        appleIconLink.sizes = '180x180';
+        maskIconLink.setAttribute('color', '#0628ee');
     }
 
     document.head.appendChild(iconLink);
