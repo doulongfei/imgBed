@@ -1,6 +1,6 @@
 # lfdou 的图床 · v2.7.9 预览
 
-预览分支为 `upgrade/v2.7.9-preview`，集成的 frontend 对应 [imgFront 31dfcda](https://github.com/doulongfei/imgFront/commit/31dfcdaa076314be2464cda8f6e56298fbcd3456)。Pages 从 frontend 构建到根目录 dist。生产分支保持 main。
+预览分支为 `upgrade/v2.7.9-preview`，集成的 frontend 对应 [imgFront 2ab9f15](https://github.com/doulongfei/imgFront/commit/2ab9f15224ea41b21633d25dda1730ee8b68374b)。Pages 从 frontend 构建到根目录 dist。生产分支保持 main。
 
 1. 使用独立的上传口令进入首页。右侧云朵按钮可打开上传设置。每个文件最多 2 MiB，界面的 R2 对应独立 KV 模拟存储。使用可公开的测试图片，完成后可到文件管理中删除。
 2. 通过 /adminLogin 登录管理端。进入 /systemConfig#ai 可检查智能命名和联合生成选项。预览初始没有 AI 供应商，上传页的 AI 选项会禁用。可使用独立测试供应商和支持图片的模型，开启 AI 总开关和命名后保存。仅测试命名时可以关闭标签识别。

@@ -3,7 +3,7 @@
     <div class="upload-home">
         <!-- 桌面端按钮 -->
         <ToggleDark class="toggle-dark-button desktop-only" data-entry="down" data-entry-group="upload-tools"/>
-        <el-dropdown class="more-dropdown desktop-only" data-entry="down" data-entry-group="upload-tools" trigger="click" @command="handleDesktopMenuCommand">
+        <el-dropdown class="more-dropdown desktop-only" data-entry="down" data-entry-group="upload-tools" trigger="click" @command="handleMenuCommand">
             <el-button class="more-button">
                 <font-awesome-icon icon="ellipsis-v" size="lg"/>
             </el-button>
@@ -20,10 +20,6 @@
                     <el-dropdown-item command="toggleLanguage">
                         <font-awesome-icon icon="globe" style="width: 16px; margin-right: 8px; text-align: center;"/>
                         {{ $i18n.locale === 'zh-CN' ? 'English' : '简体中文' }}
-                    </el-dropdown-item>
-                    <el-dropdown-item command="viewDocs">
-                        <font-awesome-icon icon="book" style="width: 16px; margin-right: 8px; text-align: center;"/>
-                        {{ $t('upload.viewDocs') }}
                     </el-dropdown-item>
                 </el-dropdown-menu>
             </template>
@@ -69,7 +65,7 @@
         </el-tooltip>
 
         <!-- 移动端更多按钮 -->
-        <el-dropdown class="mobile-more-dropdown mobile-only" data-entry="down" data-entry-group="upload-tools" trigger="click" @command="handleMobileMenuCommand">
+        <el-dropdown class="mobile-more-dropdown mobile-only" data-entry="down" data-entry-group="upload-tools" trigger="click" @command="handleMenuCommand">
             <el-button class="mobile-more-button">
                 <font-awesome-icon icon="ellipsis-v" size="lg"/>
             </el-button>
@@ -94,10 +90,6 @@
                     <el-dropdown-item command="toggleLanguage">
                         <font-awesome-icon icon="globe" style="width: 16px; margin-right: 8px; text-align: center;"/>
                         {{ $i18n.locale === 'zh-CN' ? 'English' : '简体中文' }}
-                    </el-dropdown-item>
-                    <el-dropdown-item command="viewDocs">
-                        <font-awesome-icon icon="book" style="width: 16px; margin-right: 8px; text-align: center;"/>
-                        {{ $t('upload.viewDocs') }}
                     </el-dropdown-item>
                 </el-dropdown-menu>
             </template>
@@ -621,7 +613,7 @@ export default {
             this.uploadMethod = this.uploadMethod === 'default'? 'paste' : 'default'
             this.$store.commit('setUploadMethod', this.uploadMethod)
         },
-        handleMobileMenuCommand(command) {
+        handleMenuCommand(command) {
             if (command === 'toggleTheme') {
                 // 循环切换：auto -> light -> dark -> auto
                 if (this.themeMode === 'auto') {
@@ -641,20 +633,6 @@ export default {
                 }
             } else if (command === 'toggleUploadMethod') {
                 this.handleChangeUploadMethod()
-            } else if (command === 'viewDocs') {
-                window.open('https://cfbed.sanyue.de/qa/', '_blank')
-            } else if (command === 'showHistory') {
-                this.showHistory = true
-            } else if (command === 'showAnnouncement') {
-                this.handleShowAnnouncement()
-            } else if (command === 'toggleLanguage') {
-                const next = this.$i18n.locale === 'zh-CN' ? 'en' : 'zh-CN'
-                setLocale(next)
-            }
-        },
-        handleDesktopMenuCommand(command) {
-            if (command === 'viewDocs') {
-                window.open('https://cfbed.sanyue.de/qa/', '_blank')
             } else if (command === 'showHistory') {
                 this.showHistory = true
             } else if (command === 'showAnnouncement') {
