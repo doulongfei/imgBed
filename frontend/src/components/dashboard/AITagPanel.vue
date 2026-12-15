@@ -65,7 +65,7 @@ export default {
     props: { files: { type: Array, required: true }, disabled: { type: Boolean, default: false } },
     emits: ['applied', 'busy'],
     data() {
-        return { available: false, configError: '', loadingConfig: true, batchSize: 3, generating: false, saving: false, rows: [], completed: 0, workTotal: 0 };
+        return { available: false, configError: '', loadingConfig: true, batchSize: 3, imageInput: undefined, generating: false, saving: false, rows: [], completed: 0, workTotal: 0 };
     },
     computed: {
         fileSignature() { return JSON.stringify(this.files.map(file => file.name)); },
@@ -82,6 +82,7 @@ export default {
             const config = await apiJSON('/api/manage/ai/tags');
             this.available = config.enabled;
             this.batchSize = config.maxBatchSize;
+            this.imageInput = config.imageInput;
         } catch (error) { this.configError = this.errorText(error); }
         finally { this.loadingConfig = false; }
     },
@@ -107,7 +108,7 @@ export default {
             this.$emit('busy', true);
             try {
                 await generateTagSuggestions(files, {
-                    signal: controller.signal, batchSize: this.batchSize,
+                    signal: controller.signal, batchSize: this.batchSize, imageInput: this.imageInput,
                     onResult: result => {
                         if (controller.signal.aborted || signature !== this.fileSignature) return;
                         const row = { ...result, selected: [...(result.tags || [])], applied: false, saveError: '' };

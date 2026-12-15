@@ -44,7 +44,7 @@ export async function apiJSON(url, options = {}) {
     return data;
 }
 
-export async function makeImagePreview(file, signal) {
+export async function makeImagePreview(file, signal, policy) {
     checkAbort(signal);
     const resolvedType = normalizeMimeType(getFileMimeType(file));
     // Unknown historical names may still resolve to images when fetched/decoded.
@@ -77,7 +77,13 @@ export async function makeImagePreview(file, signal) {
         }
     } finally { reader.releaseLock(); }
     const blob = new Blob(chunks, { type: response.headers.get('Content-Type') || type });
+    return renderPreview(blob, signal, policy);
+}
+
+// Draft trials and file-manager suggestions use the same browser-side JPEG policy.
+export async function renderPreview(blob, signal, { maxEdge = 512, quality = 40 } = {}) {
     checkAbort(signal);
+    if (!blob?.size || blob.size > MAX_ORIGINAL_BYTES) throw new Error('IMAGE_TOO_LARGE');
     let image, objectUrl;
     try {
         if (typeof createImageBitmap === 'function') image = await createImageBitmap(blob);
@@ -95,17 +101,17 @@ export async function makeImagePreview(file, signal) {
         const height = image.height || image.naturalHeight;
         if (!width || !height) throw new Error('UNSUPPORTED_IMAGE');
         const canvas = document.createElement('canvas');
-        const scale = Math.min(1, 768 / Math.max(width, height));
+        const scale = Math.min(1, maxEdge / Math.max(width, height));
         canvas.width = Math.max(1, Math.round(width * scale));
         canvas.height = Math.max(1, Math.round(height * scale));
         const context = canvas.getContext('2d');
         context.fillStyle = '#ffffff';
         context.fillRect(0, 0, canvas.width, canvas.height);
         context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        for (const quality of [0.8, 0.6, 0.4]) {
+        for (const level of [quality, Math.min(quality, 40), 20].filter((v, i, a) => a.indexOf(v) === i)) {
             checkAbort(signal);
-            const preview = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
-            if (preview && preview.size <= MAX_PREVIEW_BYTES && (preview.size <= 128 * 1024 || quality === 0.4)) return preview;
+            const preview = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', level / 100));
+            if (preview && preview.size <= MAX_PREVIEW_BYTES) return preview;
         }
         throw new Error('PREVIEW_TOO_LARGE');
     } catch (error) {
@@ -119,7 +125,9 @@ export async function makeImagePreview(file, signal) {
 
 // Return a draft only. File IDs and links are never changed by a suggestion.
 export async function suggestFilename(file, signal, prepare = makeImagePreview) {
-    const preview = await prepare(file, signal);
+    const policy = prepare === makeImagePreview
+        ? (await apiJSON('/api/manage/ai/tags?capability=name', { signal })).imageInput : undefined;
+    const preview = await prepare(file, signal, policy);
     checkAbort(signal);
     const form = new FormData();
     form.append('items', JSON.stringify([{ fileId: file.name }]));
@@ -133,7 +141,7 @@ export async function suggestFilename(file, signal, prepare = makeImagePreview) 
     return result.stem + (ext?.[0] || '');
 }
 
-export async function generateTagSuggestions(files, { signal, batchSize = 3, onResult, prepare = makeImagePreview } = {}) {
+export async function generateTagSuggestions(files, { signal, batchSize = 3, imageInput, onResult, prepare = makeImagePreview } = {}) {
     batchSize = Math.max(1, Math.min(3, batchSize));
     const results = [];
     for (let start = 0; start < files.length; start += batchSize) {
@@ -141,7 +149,7 @@ export async function generateTagSuggestions(files, { signal, batchSize = 3, onR
         const prepared = [];
         // Limit browser memory: only retain previews for the current small batch.
         for (const file of files.slice(start, start + batchSize)) {
-            try { prepared.push({ file, image: await prepare(file, signal) }); }
+            try { prepared.push({ file, image: await prepare(file, signal, imageInput) }); }
             catch (error) {
                 if (signal?.aborted || error.name === 'AbortError') throw error;
                 const result = { fileId: file.name, error: errorResult(error) };

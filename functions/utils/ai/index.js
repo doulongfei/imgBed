@@ -1,4 +1,4 @@
-import { getAIConfig, resolveAPIKey } from './config.js';
+import { getAIConfig, resolveAPIKey, resolvedModelId } from './config.js';
 import { capabilities, assemblePrompt, namingPrompt } from './capabilities.js';
 import { APIError } from '../apiResponse.js';
 import { callOpenAICompatible } from './providers/openaiCompatible.js';
@@ -16,7 +16,7 @@ export function createAIContext(env, { config, fetcher } = {}) {
             const options = settings.capabilities[capability];
             if (!test && (!settings.enabled || !options?.enabled)) throw new APIError('AI_DISABLED', 'This AI capability is disabled.', 503);
             if (!test && !definition) throw new APIError('UNSUPPORTED_CAPABILITY', 'Unsupported AI capability.');
-            const model = settings.models.find(item => item.id === (modelId ?? options?.modelId));
+            const model = settings.models.find(item => item.id === (modelId ?? resolvedModelId(settings, capability)));
             const provider = settings.providers.find(item => item.id === model?.providerId);
             if (!model || !provider?.enabled) throw new APIError('INVALID_CONFIG', 'No enabled provider/model is selected.', 503);
             if (!test && definition.vision && (!model.vision || !input.image)) throw new APIError('UNSUPPORTED_INPUT', 'A vision model and an image are required.');
@@ -34,7 +34,7 @@ export function createAIContext(env, { config, fetcher } = {}) {
                 const template = test ? '' : (options?.prompt || settings.promptOverrides[definition.promptId]?.template || definition.defaultPrompt);
                 const naming = capability === 'image.name';
                 const tags = settings.capabilities['image.tags'];
-                const joint = naming && input.upload && options.combineTags && tags?.enabled && tags.autoTagOnUpload && tags.modelId === model.id;
+                const joint = naming && input.upload && options.combineTags && tags?.enabled && tags.autoTagOnUpload && resolvedModelId(settings, 'image.tags') === model.id;
                 const prompt = test ? 'Reply with the word OK.' : naming ? namingPrompt(settings, joint) : assemblePrompt(definition, template, {
                     language: options.language === 'en' ? 'English' : 'Simplified Chinese', maxTags: options.maxTags,
                     preferredTags: JSON.stringify(options.preferredTags)

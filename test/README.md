@@ -6,7 +6,7 @@ This directory organizes regression tests by functionality and serves as the sta
 
 ## Preview customizations
 
-Run `node --test test/preview-custom.test.mjs` for encrypted naming configuration, independent and joint name/tag requests, manual suggestions, invalid model responses, retry and fallback, feed dates, branding defaults, plus KV payload limits, range reads and deletion. The upload suite covers original names, collision resolution, combined tags and the absolute `url` extension alongside the original `src`, `publicUrl` and `expiresAt` fields for normal and merged uploads. Server imports include cpolar, test and vpn. These checks use test doubles and do not call a production provider.
+Run `node --test test/preview-custom.test.mjs` for encrypted naming configuration, independent and joint name/tag requests, manual suggestions, invalid model responses, retry and fallback, feed dates, branding defaults, plus KV payload limits, range reads and deletion. The upload suite covers original names, collision resolution, combined tags and the absolute `url` extension alongside the original `src`, `publicUrl` and `expiresAt` fields for normal and merged uploads. Server imports include the image trial and custom APIs. The preview cases check draft-only inference, inherited and explicit models, key scope and image limits. aiUpload.test.js checks the transform boundary and explicit original fallback. These checks use test doubles and do not call a production provider.
 
 ## Running the checks
 

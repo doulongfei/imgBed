@@ -1,5 +1,5 @@
 <template>
-    <div class="container">
+    <div class="container" :class="{ 'ai-page': activeIndex === 'ai' }">
         <AdminHeader active-tab="systemConfig" />
         <SysConfigTabs
             data-entry="left"
@@ -106,6 +106,7 @@ export default {
     overflow-x: hidden;
 }
 
+.container.ai-page { overflow-x: clip; }
 .main-container {
   padding: 20px;
   margin-top: 60px;

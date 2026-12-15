@@ -17,17 +17,21 @@ const namingDefaults = () => ({
     language: 'auto', maxLength: 48, lowercase: true, combineTags: true
 });
 
+export const resolvedModelId = (config, capability) => config.capabilities[capability]?.modelId || config.defaultVisionModelId || '';
+
+const imageDefaults = () => ({ maxEdge: 512, quality: 40, allowOriginalFallback: false });
+
 export function namingAvailable(config, env) {
     const naming = config.capabilities?.['image.name'];
     if (!config.enabled || !naming?.enabled) return false;
-    const model = config.models.find(item => item.id === naming.modelId);
+    const model = config.models.find(item => item.id === resolvedModelId(config, 'image.name'));
     const provider = config.providers.find(item => item.id === model?.providerId);
     return !!(model?.vision && provider?.enabled && provider.credential?.encrypted && env.AI_CONFIG_SECRET?.length >= 32);
 }
 
 export function defaultAIConfig() {
     return {
-        schemaVersion: 1, revision: 0, enabled: false,
+        schemaVersion: 1, revision: 0, enabled: false, defaultVisionModelId: '', imageInput: imageDefaults(),
         providers: [], models: [], promptOverrides: {},
         capabilities: { 'image.name': namingDefaults(), 'image.tags': { enabled: true, autoTagOnUpload: false, modelId: '', promptId: TAG_PROMPT_ID, language: 'zh-CN', maxTags: 6, preferredTags: [] } },
         execution: { requestDeadlineMs: 25000, providerTimeoutMs: 20000, maxBatchSize: 3, concurrency: 2 }
@@ -74,6 +78,14 @@ export function normalizeAIConfig(input, env = {}) {
         return { id: id(model.id), providerId: model.providerId, model: modelName, vision: model.vision === true,
             structuredOutput: model.structuredOutput, maxOutputTokens: integer(model.maxOutputTokens, 64, 2048, 256) };
     });
+    config.defaultVisionModelId = text(input.defaultVisionModelId ?? '', 64);
+    const defaultModel = config.models.find(item => item.id === config.defaultVisionModelId);
+    if (config.defaultVisionModelId && !defaultModel?.vision) fail('Select a valid default vision model.');
+    config.imageInput = {
+        maxEdge: integer(input.imageInput?.maxEdge, 256, 1024, 512),
+        quality: integer(input.imageInput?.quality, 20, 90, 40),
+        allowOriginalFallback: input.imageInput?.allowOriginalFallback === true
+    };
     const options = input.capabilities?.['image.tags'] || {};
     const modelId = text(options.modelId ?? '', 64);
     if (modelId && !config.models.some(model => model.id === modelId)) fail('Tagging refers to a missing model.');
@@ -86,11 +98,13 @@ export function normalizeAIConfig(input, env = {}) {
     const fallbackNameType = naming.fallbackNameType ?? 'default';
     if (!['default','short','origin','index'].includes(fallbackNameType)) fail('Invalid fallback naming mode.');
     if (!['auto', 'zh-CN', 'en'].includes(naming.language ?? 'auto')) fail('Unsupported naming language.');
-    const nameModel = config.models.find(model => model.id === naming.modelId);
+    const nameId = text(naming.modelId ?? '', 64);
+    if (nameId && !config.models.some(model => model.id === nameId)) fail('Naming refers to a missing model.');
+    const nameModel = config.models.find(model => model.id === (nameId || config.defaultVisionModelId));
     if (config.enabled && naming.enabled && (!nameModel?.vision || !config.providers.find(p => p.id === nameModel.providerId)?.enabled))
         fail('Choose an enabled vision model for naming.');
     config.capabilities['image.name'] = {
-        enabled: naming.enabled === true, modelId: nameModel?.id || '', prompt: text(naming.prompt ?? '', 2000),
+        enabled: naming.enabled === true, modelId: nameId, prompt: text(naming.prompt ?? '', 2000),
         language: naming.language ?? 'auto', maxLength: integer(naming.maxLength, 8, 80, 48),
         lowercase: naming.lowercase !== false, combineTags: naming.combineTags !== false,
         timeout: integer(naming.timeout, 1000, 20000, 10000), maxRetries: integer(naming.maxRetries, 1, 3, 2), fallbackNameType
@@ -108,7 +122,7 @@ export function normalizeAIConfig(input, env = {}) {
         maxBatchSize: integer(execution.maxBatchSize, 1, 3, 3), concurrency: integer(execution.concurrency, 1, 2, 2)
     };
     if (config.enabled && options.enabled !== false) {
-        const model = config.models.find(item => item.id === modelId);
+        const model = config.models.find(item => item.id === resolvedModelId(config, 'image.tags'));
         if (!model?.vision || !config.providers.find(item => item.id === model.providerId)?.enabled) fail('Choose an enabled vision model for tagging.');
     }
     return config;
@@ -119,6 +133,9 @@ export async function getAIConfig(env) {
     if (!value) return defaultAIConfig();
     try {
         const config = JSON.parse(value);
+        // An absent default keeps all previous per-capability choices explicit.
+        config.defaultVisionModelId ??= '';
+        config.imageInput = { ...imageDefaults(), ...config.imageInput };
         config.capabilities['image.name'] = { ...namingDefaults(), ...config.capabilities['image.name'] };
         return config;
     }
@@ -130,7 +147,7 @@ export function maskAPIKey(apiKey) {
 }
 
 export function publicAIConfig(config, env) {
-    return { ...config,
+    return { ...config, capabilities: structuredClone(config.capabilities),
         providers: config.providers.map(provider => {
             const { apiKey, clearApiKey, ...publicProvider } = provider;
             const configured = provider.credential.source === 'stored' && !!provider.credential.encrypted;
@@ -152,7 +169,9 @@ export async function prepareAIConfig(input, old, env, temporary = false) {
     const config = normalizeAIConfig(input, env);
     for (const provider of config.providers) {
         const submitted = input.providers.find(item => item.id === provider.id);
-        const previous = old.providers.find(item => item.id === provider.id)?.credential;
+        const saved = old.providers.find(item => item.id === provider.id);
+        // Changing the endpoint requires a fresh secret, including for unsaved trials.
+        const previous = saved?.baseUrl === provider.baseUrl ? saved.credential : undefined;
         if (submitted.clearApiKey === true) continue;
         const apiKey = submitted.apiKey === undefined ? '' : text(submitted.apiKey, 2048);
         if (apiKey) {
@@ -168,10 +187,10 @@ export async function prepareAIConfig(input, old, env, temporary = false) {
         }
     }
     if (config.enabled) {
-        const model = config.models.find(item => item.id === config.capabilities['image.tags'].modelId);
+        const model = config.models.find(item => item.id === resolvedModelId(config, 'image.tags'));
         const provider = config.providers.find(item => item.id === model?.providerId);
         const naming = config.capabilities['image.name'];
-        const nameModel = config.models.find(item => item.id === naming.modelId);
+        const nameModel = config.models.find(item => item.id === resolvedModelId(config, 'image.name'));
         const key = config.providers.find(item => item.id === nameModel?.providerId)?.credential;
         if (naming.enabled && !key?.encrypted && !key?.temporaryKey) fail('The naming provider has no API Key.');
         if (config.capabilities['image.tags'].enabled && !provider?.credential.encrypted && !provider?.credential.temporaryKey) fail('The tagging provider has no API Key.');

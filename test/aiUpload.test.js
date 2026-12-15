@@ -43,6 +43,21 @@ describe('server-side upload image input', () => {
         assert.equal(result, imageUrl(png));
     });
 
+    it('uses transformed bytes and requires opt-in for original-byte fallback', async () => {
+        const { readUploadImage } = await readerModule();
+        const read = (allow, transform) => readUploadImage({
+            env: { img_r2: { get: async () => ({body:new Blob([png]).stream(),size:png.length}) } },
+            allowOriginalTagFallback:allow
+        }, 'photo.png', {metadata:metadata()}, signal(), transform);
+        assert.equal(await read(false, async (bytes, type) => {
+            assert.equal(type, 'image/png');
+            assert.equal(bytes.length,png.length);
+            return 'derived';
+        }), 'derived');
+        await assert.rejects(read(false, async () => null),/THUMBNAIL_UNAVAILABLE/);
+        assert.equal(await read(true, async () => null),imageUrl(png));
+    });
+
     it('preserves bytes across base64 encoding slices', async () => {
         const { readUploadImage } = await readerModule();
         const bytes = new Uint8Array(65539);
@@ -169,7 +184,7 @@ describe('automatic tagging with server image bytes', () => {
             ...reader, ...service, getDatabase: () => db, isExpired,
             readUploadImage: async (...args) => { reads++; if (readError) throw new Error('read failed'); return readImage ? readImage(...args) : reader.readUploadImage(...args); },
             createAIContext: () => ({
-                getConfig: async () => ({ enabled, capabilities: { 'image.tags': { enabled: true, autoTagOnUpload: true } }, execution: { requestDeadlineMs: 25000 } }),
+                getConfig: async () => ({ enabled, imageInput: { allowOriginalFallback: true }, capabilities: { 'image.tags': { enabled: true, autoTagOnUpload: true } }, execution: { requestDeadlineMs: 25000 } }),
                 invoke: async options => { calls.push(options); if (providerError) throw new Error('provider failed'); return { data: { tags: empty ? [] : ['cat'] } }; },
             }),
         }, globals);

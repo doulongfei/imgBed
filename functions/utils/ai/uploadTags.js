@@ -7,6 +7,17 @@ import { isExpired } from '../fileExpiryHelpers.js';
 
 const SOURCE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif']);
 
+async function tagPreview(bytes, type, options) {
+    if (bytes.length > 12 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(type)) return null;
+    try {
+        const { getImageDimensions } = await import('../../upload/uploadTools.js');
+        const dims = getImageDimensions(bytes.buffer, type);
+        if (!dims || !(dims.width > 0 && dims.height > 0 && dims.width * dims.height <= 12000000)) return null;
+        const { thumbnail } = await import('./thumbnail.js');
+        return await thumbnail({ arrayBuffer: async () => bytes.buffer }, type, options);
+    } catch { return null; }
+}
+
 export async function autoTagUploadedFile(context, fileId, metadata) {
     let timer;
     const controller = new AbortController();
@@ -27,7 +38,9 @@ export async function autoTagUploadedFile(context, fileId, metadata) {
         const sourceIdentity = await waitForImageOperation(fileIdentity(metadata), signal);
         const record = await waitForImageOperation(getDatabase(context.env).getWithMetadata(fileId), signal);
         if (!record?.metadata || isExpired(record.metadata) || await waitForImageOperation(fileIdentity(record.metadata), signal) !== sourceIdentity) return false;
-        const image = await readUploadImage(context, fileId, record, signal);
+        const image = await readUploadImage({
+            ...context, allowOriginalTagFallback: config.imageInput?.allowOriginalFallback === true
+        }, fileId, record, signal, (bytes, type) => tagPreview(bytes, type, config.imageInput));
         signal.throwIfAborted();
         const result = await waitForImageOperation(ai.invoke({
             capability: 'image.tags', input: { image }, deadlineAt, signal,

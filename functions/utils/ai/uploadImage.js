@@ -62,7 +62,7 @@ function imageType(bytes) {
 }
 
 // Only upload bytes and configured storage records are sources. Never fetch a client-supplied URL/preview.
-export async function readUploadImage(context, fileId, record, signal) {
+export async function readUploadImage(context, fileId, record, signal, transform) {
     const metadata = record.metadata;
     if (!CHANNELS.has(metadata.Channel)) throw new Error('UNSUPPORTED_CHANNEL');
     if (Number(metadata.FileSizeBytes) > MAX_UPLOAD_IMAGE_BYTES) throw new Error('IMAGE_TOO_LARGE');
@@ -174,6 +174,12 @@ export async function readUploadImage(context, fileId, record, signal) {
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     const type = imageType(bytes);
+    if (transform) {
+        const result = await transform(bytes, type);
+        if (result) return result;
+        // Only explicit consent permits the original to be used below.
+        if (context.allowOriginalTagFallback !== true) throw new Error('THUMBNAIL_UNAVAILABLE');
+    }
     // Multiples of three keep separately encoded slices aligned without internal base64 padding.
     const encoded = [];
     for (offset = 0; offset < bytes.length; offset += 24576) {

@@ -13,7 +13,7 @@ export async function chooseName(env, file, mime, dimensions, ai = createAIConte
             return { type: fallback };
         }
         const deadlineAt = Date.now() + config.execution.requestDeadlineMs;
-        const image = await (makeImage || (await import('./thumbnail.js')).thumbnail)(file, mime);
+        const image = await (makeImage || (await import('./thumbnail.js')).thumbnail)(file, mime, config.imageInput);
         for (let i = 0; i < options.maxRetries && deadlineAt - Date.now() >= 1000; i++) {
             try {
                 const result = await ai.invoke({ capability: 'image.name', input: { image, upload: true }, deadlineAt });

@@ -12,7 +12,7 @@ export async function onRequest(context) {
         const config = await ai.getConfig();
         const capability = new URL(context.request.url).searchParams.get('capability') === 'name' ? 'image.name' : 'image.tags';
         const enabled = config.enabled && config.capabilities[capability]?.enabled;
-        if (context.request.method === 'GET') return json({ enabled, maxBatchSize: config.execution.maxBatchSize, maxImageBytes: MAX_IMAGE_BYTES });
+        if (context.request.method === 'GET') return json({ enabled, maxBatchSize: config.execution.maxBatchSize, maxImageBytes: MAX_IMAGE_BYTES, imageInput: config.imageInput });
         if (context.request.method !== 'POST') return json({ error: { message: 'Use GET or POST.' } }, 405);
         if (!enabled) throw new APIError('AI_DISABLED', 'Enable this capability in AI settings first.', 503);
         const deadlineAt = Date.now() + config.execution.requestDeadlineMs;

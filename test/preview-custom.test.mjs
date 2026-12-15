@@ -118,3 +118,60 @@ test('feed supports both formats, rejects non-numeric IDs and follows the curren
     assert.match(dailyFeedUrl('0',null,date), /0-20260102.yaml$/);
     assert.equal((await feed({request:new Request('https://example.org/api/vpn?sub=bad')})).status,400);
 });
+
+import { getAIConfig, resolvedModelId } from '../functions/utils/ai/config.js';
+import { runImageTrial } from '../functions/utils/ai/trial.js';
+
+test('old explicit models survive and new empty choices inherit without copying IDs', async () => {
+    const original = fixture();
+    delete original.defaultVisionModelId;
+    delete original.imageInput;
+    const loaded = await getAIConfig({ img_url: { get: async () => JSON.stringify(original) } });
+    assert.equal(loaded.defaultVisionModelId, '');
+    assert.equal(resolvedModelId(loaded,'image.name'),'m');
+    assert.deepEqual(loaded.imageInput,{maxEdge:512, quality:40, allowOriginalFallback:false});
+    const input = fixture();
+    input.models.push({...input.models[0],id:'second'});
+    input.defaultVisionModelId = 'm';
+    input.capabilities['image.name'].modelId = '';
+    input.capabilities['image.tags'].modelId = 'second';
+    const saved = await prepareAIConfig(input, defaultAIConfig(), env);
+    assert.equal(saved.capabilities['image.name'].modelId,'');
+    assert.equal(namingAvailable(saved,env),true);
+    assert.equal(resolvedModelId(saved,'image.tags'),'second');
+    const draft = publicAIConfig(saved,env);
+    draft.providers[0].baseUrl='https://example.net/api';
+    await assert.rejects(prepareAIConfig(draft,saved,env,true), /no API Key/);
+    for(const invalid of [{maxEdge:1025},{quality:2}]){
+        await assert.rejects(prepareAIConfig({...input,imageInput:invalid},saved,env));
+    }
+    await assert.rejects(prepareAIConfig({...input,defaultVisionModelId:'unknown'},saved,env));
+});
+
+test('image trial supports joint, split and single requests using unpersisted settings', async () => {
+    const input = fixture();
+    const image = 'data:image/jpeg;base64,' + btoa('\xff\xd8\xff\xe0'+'test'.repeat(5)+'\xff\xd9');
+    input.enabled = false;
+    input.defaultVisionModelId = 'm';
+    input.models.push({...input.models[0],id:'second'});
+    const saved = await prepareAIConfig(input, defaultAIConfig(), env);
+    const before = structuredClone(saved);
+    let calls = 0;
+    const fetcher = async (_url,init) => {
+        calls++;
+        assert.equal(JSON.parse(init.body).messages[0].content[1].image_url.url,image);
+        return Response.json({choices:[{message:{content:'{"filename":"Blue Lake","tags":["lake"]}'}}]});
+    };
+    for (const [mode,id,n] of [['both','',1],['both','second',2],['name','',1],['tags','',1]]) {
+        const config=publicAIConfig(saved,env);
+        config.capabilities['image.tags'].modelId=id;
+        const trial=await runImageTrial({config,mode,image},saved,env,undefined,fetcher);
+        assert.equal(trial.requests,n);
+        assert.equal(trial.stem,mode==='tags'?undefined:'blue-lake');
+        assert.deepEqual(trial.tags,mode==='name'?undefined:['lake']);
+        assert.deepEqual(saved,before);
+        assert.equal(config.enabled,false);
+    }
+    await assert.rejects(runImageTrial({config:input,mode:'tags',image:'not a jpeg'},saved,env,undefined,fetcher));
+    assert.equal(calls,5);
+});

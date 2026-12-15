@@ -113,3 +113,35 @@ describe('AI requests and suggestions', () => {
         ]);
     });
 });
+
+import { uploadPlan } from '@/utils/aiSettings';
+describe('AI settings and upload plans', () => {
+    const config = () => ({
+        enabled:true,defaultVisionModelId:'v1',
+        models:['v1','v2'].map(id => ({ id, providerId:'p', vision:true })),
+        providers:[{id:'p',enabled:true,credential:{configured:true}}],
+        capabilities:{
+            'image.name':{ enabled:true,modelId:'',combineTags:true },
+            'image.tags':{ enabled:true,modelId:'',autoTagOnUpload:true }
+        }
+    });
+    it('predicts uploaded image behavior for both, tags, naming and disabled states',()=>{
+        const c = config();
+        expect(uploadPlan(c,true)).toMatchObject({count:1, kind:'combined',eligible:true});
+        expect(uploadPlan(c,false)).toMatchObject({count:1,kind:'tagsOnly'});
+        c.capabilities['image.tags'].autoTagOnUpload=false;
+        expect(uploadPlan(c,true)).toMatchObject({count:1,kind:'nameOnly',eligible:false});
+        expect(uploadPlan(c,false).count).toBe(0);
+        c.enabled=false;
+        expect(uploadPlan(c,true).count).toBe(0);
+    });
+    it('honors overrides without silently replacing missing or disabled models',()=>{
+        const c=config();
+        c.capabilities['image.tags'].modelId='v2';
+        expect(uploadPlan(c,true)).toMatchObject({count:2,reason:'different'});
+        c.defaultVisionModelId='missing';
+        expect(uploadPlan(c,true)).toMatchObject({count:1,canName:false,tagId:'v2'});
+        c.providers[0].enabled=false;
+        expect(uploadPlan(c,true)).toMatchObject({count:0,canTag:false});
+    });
+});

@@ -1,6 +1,6 @@
 <template>
   <el-config-provider :locale="elementLocale">
-    <div v-if="userConfig?.previewKV" class="kv-preview-note" role="status">
+    <div v-if="userConfig?.previewKV && !($route.name === 'systemConfig' && $route.hash === '#ai')" class="kv-preview-note"  role="status">
       <span class="preview-full">{{ $t('sysAI.preview') }}</span>
       <span class="preview-compact">{{ $t('sysAI.previewShort') }}</span>
     </div>
