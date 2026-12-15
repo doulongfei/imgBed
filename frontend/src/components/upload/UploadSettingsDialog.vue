@@ -1,44 +1,37 @@
 <template>
-    <el-dialog title="上传设置" v-model="visible" :width="dialogWidth" :show-close="false" class="settings-dialog">
+    <el-dialog :title="$t('uploadSettings.title')" v-model="visible" :width="dialogWidth" :show-close="false" class="settings-dialog settings-dialog-scope upload-settings-dialog">
         <!-- 上传渠道 -->
         <div class="dialog-section">
             <div class="section-header">
-                <span class="section-title">上传渠道</span>
+                <span class="section-title">{{ $t('uploadSettings.uploadChannel') }}</span>
             </div>
             <div class="section-content">
-                <div class="setting-item">
-                    <span class="setting-label">渠道类型</span>
+                <div class="setting-item channel-type-setting">
+                    <div class="channel-type-toolbar">
+                        <span class="setting-label">{{ $t('uploadSettings.channelType') }}</span>
+                        <el-radio-group v-model="channelVisibility" size="small" class="channel-visibility-filter" @change="handleChannelVisibilityChange">
+                            <el-radio-button label="all">{{ $t('uploadSettings.allChannels') }}</el-radio-button>
+                            <el-radio-button label="configured">{{ $t('uploadSettings.configuredChannelsOnly') }}</el-radio-button>
+                        </el-radio-group>
+                    </div>
                     <el-radio-group :model-value="uploadChannel" @update:model-value="$emit('update:uploadChannel', $event)" class="radio-card-group compact">
-                        <el-radio label="telegram" class="radio-card">
-                            <font-awesome-icon icon="paper-plane" class="channel-icon"/>
-                            <span>TG</span>
-                        </el-radio>
-                        <el-radio label="cfr2" class="radio-card">
-                            <font-awesome-icon icon="cloud" class="channel-icon"/>
-                            <span>R2</span>
-                        </el-radio>
-                        <el-radio label="s3" class="radio-card">
-                            <font-awesome-icon icon="database" class="channel-icon"/>
-                            <span>S3</span>
-                        </el-radio>
-                        <el-radio label="discord" class="radio-card">
-                            <font-awesome-icon icon="comments" class="channel-icon"/>
-                            <span>DC</span>
-                        </el-radio>
-                        <el-radio label="huggingface" class="radio-card">
-                            <font-awesome-icon icon="robot" class="channel-icon"/>
-                            <span>HF</span>
+                        <el-radio v-for="channel in visibleChannelOptions" :key="channel.value" :label="channel.value" class="radio-card">
+                            <ChannelIcon :type="channel.value" class="channel-icon"/>
+                            <span>{{ channel.label }}</span>
                         </el-radio>
                     </el-radio-group>
+                    <div v-if="channelVisibility === 'configured' && visibleChannelOptions.length === 0" class="channel-empty-state">
+                        {{ $t('uploadSettings.noConfiguredChannels') }}
+                    </div>
                 </div>
                 <div class="setting-item" v-if="currentChannelList.length > 1">
                     <span class="setting-label">
-                        渠道名称
-                        <el-tooltip content="选择具体的渠道名称，不选择则使用负载均衡或默认渠道" placement="top">
+                        {{ $t('uploadSettings.channelName') }}
+                        <el-tooltip :content="$t('uploadSettings.channelNameTooltip')" placement="top">
                             <font-awesome-icon icon="question-circle" class="inline-help-icon"/>
                         </el-tooltip>
                     </span>
-                    <el-select :model-value="channelName" @update:model-value="$emit('update:channelName', $event)" placeholder="自动选择" clearable class="setting-input">
+                    <el-select :model-value="channelName" @update:model-value="$emit('update:channelName', $event)" :placeholder="$t('uploadSettings.autoSelect')" clearable class="setting-input">
                         <el-option
                             v-for="ch in currentChannelList"
                             :key="ch.name"
@@ -48,13 +41,13 @@
                     </el-select>
                 </div>
                 <div class="setting-item">
-                    <span class="setting-label">上传目录</span>
-                    <el-input :model-value="uploadFolder" @update:model-value="handleUploadFolderInput" placeholder="请输入上传目录路径" class="setting-input"></el-input>
+                    <span class="setting-label">{{ $t('uploadSettings.uploadDirectory') }}</span>
+                    <el-input :model-value="uploadFolder" @update:model-value="handleUploadFolderInput" :placeholder="$t('uploadSettings.uploadDirectoryPlaceholder')" class="setting-input"></el-input>
                 </div>
                 <div class="setting-item">
                     <span class="setting-label">
-                        自动切换
-                        <el-tooltip content="对于非分块上传文件，上传失败自动切换到其他渠道上传" placement="top">
+                        {{ $t('uploadSettings.autoSwitch') }}
+                        <el-tooltip :content="$t('uploadSettings.autoSwitchTooltip')" placement="top">
                             <font-awesome-icon icon="question-circle" class="inline-help-icon"/>
                         </el-tooltip>
                     </span>
@@ -66,60 +59,83 @@
         <!-- 文件命名方式 -->
         <div class="dialog-section">
             <div class="section-header">
-                <span class="section-title">文件命名方式</span>
+                <span class="section-title">{{ $t('uploadSettings.fileNaming') }}</span>
             </div>
             <div class="section-content">
-                <el-radio-group :model-value="uploadNameType" @update:model-value="$emit('update:uploadNameType', $event)" class="radio-card-group grid-naming">
+                <el-radio-group :model-value="uploadNameType" @update:model-value="$emit('update:uploadNameType', $event)" class="radio-card-group grid-2x2 naming-options">
                     <el-radio label="default" class="radio-card">
                         <font-awesome-icon icon="cog" class="radio-icon"/>
-                        <span>默认</span>
+                        <span>{{ $t('uploadSettings.namingDefault') }}</span>
                     </el-radio>
                     <el-radio label="index" class="radio-card">
                         <font-awesome-icon icon="hashtag" class="radio-icon"/>
-                        <span>仅前缀</span>
+                        <span>{{ $t('uploadSettings.namingIndex') }}</span>
                     </el-radio>
                     <el-radio label="origin" class="radio-card">
                         <font-awesome-icon icon="file-signature" class="radio-icon"/>
-                        <span>仅原名</span>
+                        <span>{{ $t('uploadSettings.namingOrigin') }}</span>
                     </el-radio>
                     <el-radio label="short" class="radio-card">
                         <font-awesome-icon icon="compress-alt" class="radio-icon"/>
-                        <span>短链接</span>
+                        <span>{{ $t('uploadSettings.namingShort') }}</span>
                     </el-radio>
-                    <el-radio label="ai" class="radio-card">
-                        <font-awesome-icon icon="brain" class="radio-icon"/>
-                        <span>AI智能</span>
+                    <el-radio label="ai" class="radio-card ai-naming">
+                        <font-awesome-icon icon="file-signature" class="radio-icon"/>
+                        <span>{{ $t('uploadSettings.namingAI') }}</span>
                     </el-radio>
                 </el-radio-group>
             </div>
         </div>
         
+        <!-- 文件有效期：仅在管理员允许自选时显示 -->
+        <div class="dialog-section" v-if="fileExpiry && fileExpiry.allowCustom">
+            <div class="section-header">
+                <span class="section-title">{{ $t('fileExpiry.title') }}</span>
+                <el-tooltip :content="$t('fileExpiry.uploadTooltip')" placement="top">
+                    <font-awesome-icon icon="question-circle" class="section-help-icon"/>
+                </el-tooltip>
+            </div>
+            <div class="section-content">
+                <div class="setting-item">
+                    <span class="setting-label">{{ $t('fileExpiry.label') }}</span>
+                    <el-select :model-value="selectedExpire" @update:model-value="$emit('update:expire', $event)" class="setting-input">
+                        <el-option
+                            v-for="option in fileExpiry.options"
+                            :key="option"
+                            :label="formatExpire(option)"
+                            :value="option"
+                        />
+                    </el-select>
+                </div>
+            </div>
+        </div>
+
         <!-- 客户端预处理 -->
         <div class="dialog-section">
             <div class="section-header">
-                <span class="section-title">文件预处理</span>
-                <el-tooltip content="上传前在本地进行格式转换和压缩，仅对图片文件生效" placement="top">
+                <span class="section-title">{{ $t('uploadSettings.filePreprocess') }}</span>
+                <el-tooltip :content="$t('uploadSettings.filePreprocessTooltip')" placement="top">
                     <font-awesome-icon icon="question-circle" class="section-help-icon"/>
                 </el-tooltip>
             </div>
             <div class="section-content">
                 <div class="setting-item">
                     <span class="setting-label">
-                        转换为WebP
-                        <el-tooltip content="上传前将图片转换为WebP格式，可有效减小文件体积。转换失败时保持原格式上传" placement="top">
+                        {{ $t('uploadSettings.convertToWebp') }}
+                        <el-tooltip :content="$t('uploadSettings.convertToWebpTooltip')" placement="top">
                             <font-awesome-icon icon="question-circle" class="inline-help-icon"/>
                         </el-tooltip>
                     </span>
                     <el-switch :model-value="convertToWebp" @update:model-value="$emit('update:convertToWebp', $event)" />
                 </div>
                 <div class="setting-item">
-                    <span class="setting-label">文件压缩</span>
+                    <span class="setting-label">{{ $t('uploadSettings.fileCompress') }}</span>
                     <el-switch :model-value="customerCompress" @update:model-value="$emit('update:customerCompress', $event)" />
                 </div>
                 <div class="setting-item slider-item" v-if="customerCompress">
                     <span class="setting-label">
-                        压缩阈值
-                        <el-tooltip content="设置图片大小阈值，超过此值将自动压缩，单位MB" placement="top">
+                        {{ $t('uploadSettings.compressThreshold') }}
+                        <el-tooltip :content="$t('uploadSettings.compressThresholdTooltip')" placement="top">
                             <font-awesome-icon icon="question-circle" class="inline-help-icon"/>
                         </el-tooltip>
                     </span>
@@ -133,8 +149,8 @@
                 </div>
                 <div class="setting-item slider-item" v-if="customerCompress">
                     <span class="setting-label">
-                        期望大小
-                        <el-tooltip content="设置压缩后图片大小期望值，单位MB" placement="top">
+                        {{ $t('uploadSettings.expectedSize') }}
+                        <el-tooltip :content="$t('uploadSettings.expectedSizeTooltip')" placement="top">
                             <font-awesome-icon icon="question-circle" class="inline-help-icon"/>
                         </el-tooltip>
                     </span>
@@ -152,30 +168,73 @@
         <!-- 服务端压缩 - 仅 Telegram -->
         <div class="dialog-section" v-if="uploadChannel === 'telegram'">
             <div class="section-header">
-                <span class="section-title">服务端压缩</span>
-                <el-tooltip content="1. 在 Telegram 端进行压缩，仅对上传渠道为 Telegram 的图片文件生效 <br> 2. 若图片大小（本地压缩后大小）大于10MB，本设置自动失效 <br> 3. 若上传分辨率过大、透明背景等图片，建议关闭服务端压缩，否则可能出现未知问题" placement="top" raw-content>
+                <span class="section-title">{{ $t('uploadSettings.serverCompress') }}</span>
+                <el-tooltip :content="$t('uploadSettings.serverCompressTooltip')" placement="top" raw-content>
                     <font-awesome-icon icon="question-circle" class="section-help-icon"/>
                 </el-tooltip>
             </div>
             <div class="section-content">
                 <div class="setting-item">
-                    <span class="setting-label">开启压缩</span>
+                    <span class="setting-label">{{ $t('uploadSettings.enableCompress') }}</span>
                     <el-switch :model-value="serverCompress" @update:model-value="$emit('update:serverCompress', $event)" />
                 </div>
             </div>
         </div>
         
         <div class="dialog-action">
-            <el-button type="primary" @click="visible = false" class="confirm-btn">确定</el-button>
+            <el-button type="primary" @click="visible = false" class="confirm-btn">{{ $t('uploadSettings.confirm') }}</el-button>
         </div>
     </el-dialog>
 </template>
 
 <script>
+import ChannelIcon from '@/components/icons/ChannelIcon.vue';
+import { formatExpireOption, resolveUploadExpire } from '@/utils/fileExpiry';
+
+const CHANNEL_OPTIONS = [
+    { value: 'telegram', label: 'TG' },
+    { value: 'cfr2', label: 'R2' },
+    { value: 's3', label: 'S3' },
+    { value: 'discord', label: 'DC' },
+    { value: 'huggingface', label: 'HF' },
+    { value: 'webdav', label: 'WD' }
+]
 
 export default {
     name: 'UploadSettingsDialog',
+    components: {
+        ChannelIcon
+    },
+    data() {
+        return {
+            channelVisibility: 'configured'
+        }
+    },
     methods: {
+        hasConfiguredChannels(channelType) {
+            const channels = this.availableChannels[channelType]
+            return Array.isArray(channels) && channels.length > 0
+        },
+        handleChannelVisibilityChange(visibility) {
+            if (visibility !== 'configured') {
+                return
+            }
+
+            this.ensureConfiguredChannelSelected()
+        },
+        ensureConfiguredChannelSelected() {
+            if (this.channelVisibility !== 'configured' || this.hasConfiguredChannels(this.uploadChannel)) {
+                return
+            }
+
+            const firstConfiguredChannel = this.visibleChannelOptions[0]
+            if (firstConfiguredChannel) {
+                this.$emit('update:uploadChannel', firstConfiguredChannel.value)
+            }
+        },
+        formatExpire(option) {
+            return formatExpireOption(option, this.$t)
+        },
         handleUploadFolderInput(val) {
             // 自动补全前导 /
             if (val && !val.startsWith('/')) {
@@ -188,6 +247,7 @@ export default {
         modelValue: { type: Boolean, default: false },
         uploadChannel: { type: String, default: 'telegram' },
         channelName: { type: String, default: '' },
+        availableChannels: { type: Object, default: () => ({}) },
         currentChannelList: { type: Array, default: () => [] },
         uploadFolder: { type: String, default: '' },
         autoRetry: { type: Boolean, default: true },
@@ -196,7 +256,9 @@ export default {
         customerCompress: { type: Boolean, default: true },
         compressBar: { type: Number, default: 5 },
         compressQuality: { type: Number, default: 4 },
-        serverCompress: { type: Boolean, default: true }
+        serverCompress: { type: Boolean, default: true },
+        expire: { type: String, default: '' },
+        fileExpiry: { type: Object, default: undefined }
     },
     emits: [
         'update:modelValue',
@@ -205,16 +267,36 @@ export default {
         'update:uploadFolder',
         'update:autoRetry',
         'update:uploadNameType',
+        'update:expire',
         'update:convertToWebp',
         'update:customerCompress',
         'update:compressBar',
         'update:compressQuality',
         'update:serverCompress'
     ],
+    watch: {
+        availableChannels: {
+            handler() {
+                this.ensureConfiguredChannelSelected()
+            },
+            deep: true
+        }
+    },
     computed: {
+        // 保存的选择已不在可选项中时显示默认值
+        selectedExpire() {
+            return resolveUploadExpire(this.fileExpiry, this.expire)
+        },
         visible: {
             get() { return this.modelValue },
             set(val) { this.$emit('update:modelValue', val) }
+        },
+        visibleChannelOptions() {
+            if (this.channelVisibility === 'all') {
+                return CHANNEL_OPTIONS
+            }
+
+            return CHANNEL_OPTIONS.filter(channel => this.hasConfiguredChannels(channel.value))
         },
         dialogWidth() {
             return window.innerWidth > 768 ? '50%' : '90%'
@@ -222,3 +304,151 @@ export default {
     }
 }
 </script>
+
+<style src="@/styles/settings-dialog.css"></style>
+<style scoped>
+.naming-options .ai-naming { grid-column: 1 / -1; justify-self: center; max-width: calc(50% - 4px); }
+.channel-type-setting {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+}
+
+.channel-type-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+}
+
+.channel-visibility-filter {
+    flex-shrink: 0;
+}
+
+.channel-visibility-filter :deep(.el-radio-button__inner) {
+    padding: 6px 10px;
+    font-size: 12px;
+}
+
+.channel-empty-state {
+    width: 100%;
+    padding: 12px;
+    box-sizing: border-box;
+    border: 1px dashed var(--el-border-color);
+    border-radius: 8px;
+    color: var(--el-text-color-secondary);
+    font-size: 13px;
+    text-align: center;
+}
+
+.radio-card-group.compact {
+    gap: 8px;
+    width: 100%;
+}
+
+.radio-card-group.compact .radio-card {
+    padding: 8px 12px;
+    font-size: 13px;
+}
+
+.radio-card-group.compact .radio-card :deep(.el-radio__label) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.radio-card-group.compact .channel-icon {
+    width: 18px;
+    font-size: 18px;
+    text-align: center;
+    flex-shrink: 0;
+}
+
+.slider-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.slider-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+}
+
+.slider-wrapper .el-slider {
+    flex: 1;
+    min-width: 0;
+}
+
+.slider-input {
+    width: 96px !important;
+    flex-shrink: 0;
+}
+
+.slider-input :deep(.el-input__inner) {
+    text-align: center;
+}
+
+.slider-input-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.slider-unit {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--el-text-color-secondary);
+}
+
+@media (max-width: 768px) {
+    .channel-type-toolbar {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .channel-visibility-filter {
+        display: flex;
+        width: 100%;
+    }
+
+    .channel-visibility-filter .el-radio-button {
+        flex: 1;
+    }
+
+    .channel-visibility-filter :deep(.el-radio-button__inner) {
+        width: 100%;
+    }
+
+    .setting-item .radio-card-group.compact {
+        width: 100%;
+    }
+
+    .radio-card-group.compact {
+        flex-direction: row;
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
+        width: 100%;
+    }
+
+    .radio-card-group.compact .radio-card {
+        width: 100%;
+        box-sizing: border-box;
+        justify-content: center;
+        flex: 1;
+    }
+
+    .radio-card-group.compact .radio-card :deep(.el-radio__label) {
+        justify-content: center;
+    }
+
+    .slider-wrapper {
+        gap: 8px;
+    }
+}
+</style>

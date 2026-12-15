@@ -1,17 +1,23 @@
-import { userAuthCheck, UnauthorizedResponse } from "../utils/userAuth";
-import { fetchUploadConfig, fetchSecurityConfig } from "../utils/sysConfig";
+import { chooseName } from '../utils/ai/naming.js';
+import { PREVIEW_LIMIT } from '../utils/previewKV.js';
+import { createS3Client } from '../utils/storage/s3Client.js';
+import { userAuthCheck, UnauthorizedResponse } from "../utils/auth/userAuth";
+import { fetchUploadConfig, fetchSecurityConfig, fetchPageConfig } from "../utils/sysConfig";
 import {
-    createResponse, getUploadIp, getIPAddress, resolveFileExt,
+    createResponse, createUploadResponse, checkUploadFormat, getUploadIp, getIPAddress, resolveFileExt,
     moderateContent, purgeCDNCache, isBlockedUploadIp, buildUniqueFileId, endUpload, getImageDimensions,
     sanitizeUploadFolder
 } from "./uploadTools";
+import { getFileTypeCategory, normalizeMimeType, resolveFileType } from "../utils/mimeTypes.js";
 import { initializeChunkedUpload, handleChunkUpload, uploadLargeFileToTelegram, handleCleanupRequest } from "./chunkUpload";
 import { handleChunkMerge } from "./chunkMerge";
-import { TelegramAPI } from "../utils/telegramAPI";
-import { DiscordAPI } from "../utils/discordAPI";
-import { HuggingFaceAPI } from "../utils/huggingfaceAPI";
-import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { TelegramAPI } from "../utils/storage/telegramAPI";
+import { DiscordAPI } from "../utils/storage/discordAPI";
+import { HuggingFaceAPI } from "../utils/storage/huggingfaceAPI";
+import { WebDAVAPI } from "../utils/storage/webdavAPI";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { getDatabase } from '../utils/databaseAdapter.js';
+import { resolveUploadExpiry } from '../utils/fileExpiryService.js';
 
 
 export async function onRequest(context) {  // Contents of context object
@@ -34,6 +40,10 @@ export async function onRequest(context) {  // Contents of context object
         return UnauthorizedResponse('Unauthorized');
     }
 
+    if (env.IMGBED_PREVIEW_KV === '1' && ['chunked','initChunked','merge','cleanup'].some(key => url.searchParams.get(key) === 'true')) {
+        return createResponse('Preview supports single files up to 2 MiB only', { status: 413 });
+    }
+
     // 获得上传IP
     const uploadIp = getUploadIp(request);
     // 判断上传ip是否被封禁
@@ -53,6 +63,11 @@ export async function onRequest(context) {  // Contents of context object
     // 检查是否为初始化分块上传请求
     const initChunked = url.searchParams.get('initChunked') === 'true';
     if (initChunked) {
+        // 分块上传在开始前校验有效期参数，避免传完所有分块才在合并时被拒绝
+        const expiry = await resolveUploadExpiry(context);
+        if (expiry.error) {
+            return createResponse(expiry.error, { status: 400 });
+        }
         return await initializeChunkedUpload(context);
     }
 
@@ -69,25 +84,7 @@ export async function onRequest(context) {  // Contents of context object
     }
 
     // 处理非分块文件上传
-    const res = await processFileUpload(context);
-
-    // 统一为成功响应注入完整 URL
-    if (res.status === 200 && context.fullUrl) {
-        try {
-            const body = await res.clone().text();
-            const data = JSON.parse(body);
-            if (Array.isArray(data) && data[0]?.src) {
-                data[0].url = context.fullUrl;
-                return createResponse(JSON.stringify(data), {
-                    status: 200,
-                    headers: { 'Content-Type': 'application/json' }
-                });
-            }
-        } catch {
-            // JSON 解析失败，返回原始响应
-        }
-    }
-    return res;
+    return await processFileUpload(context);
 }
 
 
@@ -108,7 +105,7 @@ async function processFileUpload(context, formdata = null) {
 
     // 获取IP地址
     const uploadIp = getUploadIp(request);
-    const ipAddress = await getIPAddress(uploadIp);
+    const ipAddress = await getIPAddress(context.env, uploadIp, context.securityConfig);
 
     // 获取上传文件夹路径
     let uploadFolder = url.searchParams.get('uploadFolder') || '';
@@ -133,6 +130,9 @@ async function processFileUpload(context, formdata = null) {
         case 'huggingface':
             uploadChannel = 'HuggingFace';
             break;
+        case 'webdav':
+            uploadChannel = 'WebDAV';
+            break;
         case 'external':
             uploadChannel = 'External';
             break;
@@ -147,8 +147,16 @@ async function processFileUpload(context, formdata = null) {
     // 获取文件信息
     const time = new Date().getTime();
     const file = formdata.get('file');
-    const fileType = file.type;
+    if (!file || typeof file.name !== 'string') return createResponse('File required', { status: 400 });
+    if (context.env.IMGBED_PREVIEW_KV === '1' && file.size > PREVIEW_LIMIT)
+        return createResponse('Preview limit: 2 MiB', { status: 413 });
     let fileName = file.name;
+    const formatError = checkUploadFormat(fileName, context.uploadConfig);
+    if (formatError) return formatError;
+    // 部分客户端（同步工具、脚本）不提供有效的 Content-Type，按扩展名兜底推断。
+    // 否则图片会被记成 application/octet-stream，导致随机图类型过滤、尺寸提取、
+    // 图片处理校验全部失效。
+    const fileType = resolveFileType(fileName, file.type);
     const fileSizeBytes = file.size; // 文件大小，单位字节
     const fileSize = (fileSizeBytes / 1024 / 1024).toFixed(2); // 文件大小，单位MB
 
@@ -157,15 +165,12 @@ async function processFileUpload(context, formdata = null) {
         return createResponse('Error: fileType or fileName is wrong, check the integrity of this file!', { status: 400 });
     }
 
-    // 提取图片尺寸和完整 ArrayBuffer（用于 AI 命名）
+    // 提取图片尺寸
     let imageDimensions = null;
-    let imageBuffer = null;
-    if (fileType.startsWith('image/')) {
+    if (getFileTypeCategory(fileType) === 'image') {
         try {
-            // 读取完整图片数据（用于 AI 命名）
-            imageBuffer = await file.arrayBuffer();
-            // 使用前 64KB 提取尺寸信息
-            const headerBuffer = imageBuffer.slice(0, 65536);
+            // 统一读取 64KB，足以覆盖 JPEG 的 EXIF 数据和其他格式
+            const headerBuffer = await file.slice(0, 65536).arrayBuffer();
             imageDimensions = getImageDimensions(headerBuffer, fileType);
         } catch (error) {
             console.error('Error reading image dimensions:', error);
@@ -203,17 +208,23 @@ async function processFileUpload(context, formdata = null) {
         metadata.Height = imageDimensions.height;
     }
 
+    // 文件有效期由后端按设置决定
+    const expiry = await resolveUploadExpiry(context);
+    if (expiry.error) {
+        return createResponse(expiry.error, { status: 400 });
+    }
+    if (expiry.expiresAt) {
+        metadata.ExpiresAt = expiry.expiresAt;
+        context.fileExpiresAt = expiry.expiresAt;
+    }
+
     const fileExt = resolveFileExt(fileName, fileType);
 
-    // 构建文件ID（传递 imageBuffer 用于 AI 命名）
-    const fullId = await buildUniqueFileId(context, fileName, fileType, imageBuffer);
-
-    // 如果使用了 AI 命名，将 AI 生成的文件名同步到 metadata.FileName
-    // fullId 格式：[folder/]aiName.ext，从中提取文件名部分
-    const fullIdFileName = fullId.split('/').pop();
-    if (fullIdFileName && fullIdFileName !== fileName) {
-        metadata.FileName = fullIdFileName;
-    }
+    // 构建文件ID
+    const naming = url.searchParams.get('uploadNameType') === 'ai'
+        ? await chooseName(context.env, file, fileType, imageDimensions) : {};
+    const fullId = await buildUniqueFileId(context, fileName, fileType, { ...naming, folder: normalizedFolder });
+    if (naming.stem) metadata.FileName = fullId.split('/').pop();
 
     // 获得返回链接格式, default为返回/file/id, full为返回完整链接
     const returnFormat = url.searchParams.get('returnFormat') || 'default';
@@ -223,11 +234,18 @@ async function processFileUpload(context, formdata = null) {
     } else {
         returnLink = `/file/${fullId}`;
     }
-    // 完整 URL（始终可用，挂到 context 供各渠道返回时使用）
-    context.fullUrl = `${url.origin}/file/${fullId}`;
+
+    // 构建公开访问链接（使用 urlPrefix 配置）
+    const pageConfig = await fetchPageConfig(context.env);
+    const urlPrefixConfig = pageConfig.config?.find(c => c.id === 'urlPrefix');
+    const urlPrefix = urlPrefixConfig?.value || '';
+    context.publicUrl = urlPrefix ? `${urlPrefix.replace(/\/+$/, '')}/${fullId}` : '';
 
     /* ====================================不同渠道上传======================================= */
     // 出错是否切换渠道自动重试，默认开启
+    if (context.env.IMGBED_PREVIEW_KV === '1') {
+        return uploadFileToCloudflareR2(context, fullId, metadata, returnLink);
+    }
     const autoRetry = url.searchParams.get('autoRetry') === 'false' ? false : true;
 
     let err = '';
@@ -264,6 +282,14 @@ async function processFileUpload(context, formdata = null) {
         } else {
             err = await res.text();
         }
+    } else if (uploadChannel === 'WebDAV') {
+        // ---------------------WebDAV 渠道------------------
+        const res = await uploadFileToWebDAV(context, fullId, metadata, returnLink);
+        if (res.status === 200 || !autoRetry) {
+            return res;
+        } else {
+            err = await res.text();
+        }
     } else if (uploadChannel === 'External') {
         // --------------------外链渠道----------------------
         const res = await uploadFileToExternal(context, fullId, metadata, returnLink);
@@ -281,6 +307,18 @@ async function processFileUpload(context, formdata = null) {
     // 上传失败，开始自动切换渠道重试
     const res = await tryRetry(err, context, uploadChannel, fullId, metadata, fileExt, fileName, fileType, returnLink);
     return res;
+}
+
+// 构建上传成功响应，自动附带 publicUrl（如果已配置）
+function buildUploadResponse(context, returnLink) {
+    const result = { src: returnLink };
+    if (context.publicUrl) {
+        result.publicUrl = context.publicUrl;
+    }
+    if (context.fileExpiresAt) {
+        result.expiresAt = context.fileExpiresAt;
+    }
+    return createUploadResponse(context, [result]);
 }
 
 // 上传到Cloudflare R2
@@ -311,7 +349,9 @@ async function uploadFileToCloudflareR2(context, fullId, metadata, returnLink) {
     const R2DataBase = env.img_r2;
 
     // 写入R2数据库
-    await R2DataBase.put(fullId, formdata.get('file'));
+    await R2DataBase.put(fullId, formdata.get('file'), {
+        httpMetadata: { contentType: metadata.FileType },
+    });
 
     // 更新metadata
     metadata.Channel = "CloudflareR2";
@@ -335,15 +375,7 @@ async function uploadFileToCloudflareR2(context, fullId, metadata, returnLink) {
     waitUntil(endUpload(context, fullId, metadata));
 
     // 成功上传，将文件ID返回给客户端
-    return createResponse(
-        JSON.stringify([{ 'src': `${returnLink}` }]),
-        {
-            status: 200,
-            headers: {
-                'Content-Type': 'application/json',
-            }
-        }
-    );
+    return buildUploadResponse(context, returnLink);
 }
 
 
@@ -372,18 +404,10 @@ async function uploadFileToS3(context, fullId, metadata, returnLink) {
         return createResponse('Error: No S3 channel provided', { status: 400 });
     }
 
-    const { endpoint, pathStyle, accessKeyId, secretAccessKey, bucketName, region, cdnDomain } = s3Channel;
+    const { bucketName } = s3Channel;
 
     // 创建 S3 客户端
-    const s3Client = new S3Client({
-        region: region || "auto", // R2 可用 "auto"
-        endpoint, // 自定义 S3 端点
-        credentials: {
-            accessKeyId,
-            secretAccessKey
-        },
-        forcePathStyle: pathStyle // 是否启用路径风格
-    });
+    const s3Client = createS3Client(s3Channel);
 
     // 获取文件
     const file = formdata.get("file");
@@ -401,7 +425,7 @@ async function uploadFileToS3(context, fullId, metadata, returnLink) {
             Bucket: bucketName,
             Key: s3FileName,
             Body: uint8Array, // 直接使用 Blob
-            ContentType: file.type
+            ContentType: metadata.FileType
         };
 
         // 执行上传
@@ -410,25 +434,7 @@ async function uploadFileToS3(context, fullId, metadata, returnLink) {
         // 更新 metadata
         metadata.Channel = "S3";
         metadata.ChannelName = s3Channel.name;
-
-        const s3ServerDomain = endpoint.replace(/https?:\/\//, "");
-        if (pathStyle) {
-            metadata.S3Location = `https://${s3ServerDomain}/${bucketName}/${s3FileName}`; // 采用路径风格的 URL
-        } else {
-            metadata.S3Location = `https://${bucketName}.${s3ServerDomain}/${s3FileName}`; // 采用虚拟主机风格的 URL
-        }
-        metadata.S3Endpoint = endpoint;
-        metadata.S3PathStyle = pathStyle;
-        metadata.S3AccessKeyId = accessKeyId;
-        metadata.S3SecretAccessKey = secretAccessKey;
-        metadata.S3Region = region || "auto";
-        metadata.S3BucketName = bucketName;
         metadata.S3FileKey = s3FileName;
-        // 保存 CDN 文件完整路径（如果配置了 CDN 域名）
-        if (cdnDomain) {
-            // 存储完整的 CDN 文件路径，而不是仅存储域名
-            metadata.S3CdnFileUrl = `${cdnDomain.replace(/\/$/, '')}/${s3FileName}`;
-        }
 
         // 图像审查
         if (uploadModerate && uploadModerate.enabled) {
@@ -453,12 +459,7 @@ async function uploadFileToS3(context, fullId, metadata, returnLink) {
         // 结束上传
         waitUntil(endUpload(context, fullId, metadata));
 
-        return createResponse(JSON.stringify([{ src: returnLink }]), {
-            status: 200,
-            headers: {
-                "Content-Type": "application/json",
-            },
-        });
+        return buildUploadResponse(context, returnLink);
     } catch (error) {
         return createResponse(`Error: Failed to upload to S3 - ${error.message}`, { status: 500 });
     }
@@ -505,11 +506,11 @@ async function uploadFileToTelegram(context, fullId, metadata, fileExt, fileName
 
     // 由于TG会把gif后缀的文件转为视频，所以需要修改后缀名绕过限制
     if (fileExt === 'gif') {
-        const newFileName = fileName.replace(/\.gif$/, '.jpeg');
+        const newFileName = fileName.replace(/\.gif$/i, '.jpeg');
         const newFile = new File([formdata.get('file')], newFileName, { type: fileType });
         formdata.set('file', newFile);
     } else if (fileExt === 'webp') {
-        const newFileName = fileName.replace(/\.webp$/, '.jpeg');
+        const newFileName = fileName.replace(/\.webp$/i, '.jpeg');
         const newFile = new File([formdata.get('file')], newFileName, { type: fileType });
         formdata.set('file', newFile);
     }
@@ -524,14 +525,14 @@ async function uploadFileToTelegram(context, fullId, metadata, fileExt, fileName
 
     const defaultType = { 'url': 'sendDocument', 'type': 'document' };
 
-    let sendFunction = Object.keys(fileTypeMap).find(key => fileType.startsWith(key))
-        ? fileTypeMap[Object.keys(fileTypeMap).find(key => fileType.startsWith(key))]
-        : defaultType;
+    const mimeType = normalizeMimeType(fileType);
+    const sendType = Object.keys(fileTypeMap).find(key => mimeType.startsWith(key));
+    let sendFunction = sendType ? fileTypeMap[sendType] : defaultType;
 
     // GIF ICO 等发送接口特殊处理
-    if (fileType === 'image/gif' || fileType === 'image/webp' || fileExt === 'gif' || fileExt === 'webp') {
+    if (mimeType === 'image/gif' || mimeType === 'image/webp' || fileExt === 'gif' || fileExt === 'webp') {
         sendFunction = { 'url': 'sendAnimation', 'type': 'animation' };
-    } else if (fileType === 'image/svg+xml' || fileType === 'image/x-icon') {
+    } else if (mimeType === 'image/svg+xml' || mimeType === 'image/x-icon') {
         sendFunction = { 'url': 'sendDocument', 'type': 'document' };
     }
 
@@ -551,15 +552,7 @@ async function uploadFileToTelegram(context, fullId, metadata, fileExt, fileName
         metadata.FileSize = (fileInfo.file_size / 1024 / 1024).toFixed(2);
 
         // 将响应返回给客户端
-        res = createResponse(
-            JSON.stringify([{ 'src': `${returnLink}` }]),
-            {
-                status: 200,
-                headers: {
-                    'Content-Type': 'application/json',
-                }
-            }
-        );
+        res = buildUploadResponse(context, returnLink);
 
 
         // 图像审查（使用代理域名或官方域名）
@@ -573,12 +566,6 @@ async function uploadFileToTelegram(context, fullId, metadata, fileExt, fileName
             metadata.ChannelName = tgChannel.name;
 
             metadata.TgFileId = id;
-            metadata.TgChatId = tgChatId;
-            metadata.TgBotToken = tgBotToken;
-            // 保存代理域名配置
-            if (tgProxyUrl) {
-                metadata.TgProxyUrl = tgProxyUrl;
-            }
             await db.put(fullId, "", {
                 metadata: metadata,
             });
@@ -625,15 +612,7 @@ async function uploadFileToExternal(context, fullId, metadata, returnLink) {
     waitUntil(endUpload(context, fullId, metadata));
 
     // 返回结果
-    return createResponse(
-        JSON.stringify([{ 'src': `${returnLink}` }]),
-        {
-            status: 200,
-            headers: {
-                'Content-Type': 'application/json',
-            }
-        }
-    );
+    return buildUploadResponse(context, returnLink);
 }
 
 
@@ -692,15 +671,8 @@ async function uploadFileToDiscord(context, fullId, metadata, returnLink) {
         metadata.ChannelName = discordChannel.name || "Discord_env";
         metadata.FileSize = (fileInfo.file_size / 1024 / 1024).toFixed(2);
         metadata.DiscordMessageId = fileInfo.message_id;
-        metadata.DiscordChannelId = discordChannel.channelId;
-        metadata.DiscordBotToken = discordChannel.botToken;
         // 注意：不存储 DiscordAttachmentUrl，因为 Discord 附件 URL 会在约24小时后过期
         // 读取时会通过 API 获取新的 URL
-
-        // 如果配置了代理 URL，保存代理信息
-        if (discordChannel.proxyUrl) {
-            metadata.DiscordProxyUrl = discordChannel.proxyUrl;
-        }
 
         // 图像审查（使用 Discord CDN URL 或代理 URL）
         let moderateUrl = fileInfo.url;
@@ -720,13 +692,7 @@ async function uploadFileToDiscord(context, fullId, metadata, returnLink) {
         waitUntil(endUpload(context, fullId, metadata));
 
         // 返回成功响应
-        return createResponse(
-            JSON.stringify([{ 'src': returnLink }]),
-            {
-                status: 200,
-                headers: { 'Content-Type': 'application/json' }
-            }
-        );
+        return buildUploadResponse(context, returnLink);
 
     } catch (error) {
         console.error('Discord upload error:', error.message);
@@ -782,8 +748,12 @@ async function uploadFileToHuggingFace(context, fullId, metadata, returnLink) {
     const precomputedSha256 = formdata.get('sha256') || null;
     console.log('File to upload:', fileName, 'size:', file?.size, 'precomputed SHA256:', precomputedSha256 ? 'yes' : 'no');
 
-    // 构建文件路径：直接使用 fullId（与其他渠道保持一致）
-    const hfFilePath = fullId;
+    // 生成唯一标识符前缀（UUID格式），加在文件名前面
+    const uniquePrefix = crypto.randomUUID();
+    const lastSlashIndex = fullId.lastIndexOf('/');
+    const hfFilePath = lastSlashIndex === -1 
+        ? `${uniquePrefix}_${fullId}` 
+        : `${fullId.substring(0, lastSlashIndex + 1)}${uniquePrefix}_${fullId.substring(lastSlashIndex + 1)}`;
     console.log('HuggingFace file path:', hfFilePath);
 
     const huggingfaceAPI = new HuggingFaceAPI(hfChannel.token, hfChannel.repo, hfChannel.isPrivate || false);
@@ -801,11 +771,7 @@ async function uploadFileToHuggingFace(context, fullId, metadata, returnLink) {
         // 更新 metadata
         metadata.Channel = "HuggingFace";
         metadata.ChannelName = hfChannel.name || "HuggingFace_env";
-        metadata.HfRepo = hfChannel.repo;
         metadata.HfFilePath = hfFilePath;
-        metadata.HfToken = hfChannel.token;
-        metadata.HfIsPrivate = hfChannel.isPrivate || false;
-        metadata.HfFileUrl = result.fileUrl;
 
         // 图像审查
         const securityConfig = context.securityConfig;
@@ -840,17 +806,85 @@ async function uploadFileToHuggingFace(context, fullId, metadata, returnLink) {
         waitUntil(endUpload(context, fullId, metadata));
 
         // 返回成功响应
-        return createResponse(
-            JSON.stringify([{ 'src': returnLink }]),
-            {
-                status: 200,
-                headers: { 'Content-Type': 'application/json' }
-            }
-        );
+        return buildUploadResponse(context, returnLink);
 
     } catch (error) {
         console.error('HuggingFace upload error:', error.message);
         return createResponse(`Error: HuggingFace upload failed - ${error.message}`, { status: 500 });
+    }
+}
+
+
+// 上传到 WebDAV
+async function uploadFileToWebDAV(context, fullId, metadata, returnLink) {
+    const { env, waitUntil, uploadConfig, securityConfig, url, formdata, specifiedChannelName } = context;
+    const db = getDatabase(env);
+
+    const webdavSettings = uploadConfig.webdav;
+    if (!webdavSettings || !webdavSettings.channels || webdavSettings.channels.length === 0) {
+        return createResponse('Error: No WebDAV channel configured', { status: 400 });
+    }
+
+    const webdavChannels = webdavSettings.channels;
+    let webdavChannel;
+    if (specifiedChannelName) {
+        webdavChannel = webdavChannels.find(ch => ch.name === specifiedChannelName);
+    }
+    if (!webdavChannel) {
+        webdavChannel = webdavSettings.loadBalance?.enabled
+            ? webdavChannels[Math.floor(Math.random() * webdavChannels.length)]
+            : webdavChannels[0];
+    }
+
+    if (!webdavChannel || !webdavChannel.baseUrl) {
+        return createResponse('Error: WebDAV channel not properly configured', { status: 400 });
+    }
+
+    const file = formdata.get('file');
+    if (!file) {
+        return createResponse('Error: No file provided', { status: 400 });
+    }
+
+    try {
+        const webdavAPI = new WebDAVAPI(webdavChannel);
+        await webdavAPI.putFile(fullId, file, metadata.FileType);
+
+        metadata.Channel = "WebDAV";
+        metadata.ChannelName = webdavChannel.name || "WebDAV_env";
+        metadata.WebDAVFilePath = fullId;
+        const webdavPublicUrl = webdavChannel.publicUrl
+            ? webdavAPI.buildPublicUrl(fullId, webdavChannel.publicUrl)
+            : '';
+
+        const uploadModerate = securityConfig.upload?.moderate;
+        if (uploadModerate && uploadModerate.enabled) {
+            if (webdavPublicUrl) {
+                metadata.Label = await moderateContent(env, webdavPublicUrl);
+            } else {
+                try {
+                    await db.put(fullId, "", { metadata });
+                } catch {
+                    return createResponse('Error: Failed to write to database', { status: 500 });
+                }
+
+                const moderateUrl = `https://${url.hostname}/file/${fullId}`;
+                await purgeCDNCache(env, moderateUrl, url);
+                metadata.Label = await moderateContent(env, moderateUrl);
+            }
+        }
+
+        try {
+            await db.put(fullId, "", { metadata });
+        } catch {
+            return createResponse('Error: Failed to write to database', { status: 500 });
+        }
+
+        waitUntil(endUpload(context, fullId, metadata));
+
+        return buildUploadResponse(context, returnLink);
+    } catch (error) {
+        console.error('WebDAV upload error:', error.message);
+        return createResponse(`Error: WebDAV upload failed - ${error.message}`, { status: 500 });
     }
 }
 
@@ -860,7 +894,7 @@ async function tryRetry(err, context, uploadChannel, fullId, metadata, fileExt, 
     const { env, url, formdata } = context;
 
     // 渠道列表（Discord 因为有 10MB 限制，放在最后尝试）
-    const channelList = ['CloudflareR2', 'TelegramNew', 'S3', 'HuggingFace', 'Discord'];
+    const channelList = ['CloudflareR2', 'TelegramNew', 'S3', 'HuggingFace', 'WebDAV', 'Discord'];
     const errMessages = {};
     errMessages[uploadChannel] = 'Error: ' + uploadChannel + err;
 
@@ -875,6 +909,8 @@ async function tryRetry(err, context, uploadChannel, fullId, metadata, fileExt, 
         retryRes = await uploadFileToS3(context, fullId, metadata, returnLink);
     } else if (uploadChannel === 'HuggingFace') {
         retryRes = await uploadFileToHuggingFace(context, fullId, metadata, returnLink);
+    } else if (uploadChannel === 'WebDAV') {
+        retryRes = await uploadFileToWebDAV(context, fullId, metadata, returnLink);
     } else if (uploadChannel === 'Discord') {
         retryRes = await uploadFileToDiscord(context, fullId, metadata, returnLink);
     }
@@ -898,6 +934,8 @@ async function tryRetry(err, context, uploadChannel, fullId, metadata, fileExt, 
                 res = await uploadFileToS3(context, fullId, metadata, returnLink);
             } else if (channelList[i] === 'HuggingFace') {
                 res = await uploadFileToHuggingFace(context, fullId, metadata, returnLink);
+            } else if (channelList[i] === 'WebDAV') {
+                res = await uploadFileToWebDAV(context, fullId, metadata, returnLink);
             } else if (channelList[i] === 'Discord') {
                 res = await uploadFileToDiscord(context, fullId, metadata, returnLink);
             }

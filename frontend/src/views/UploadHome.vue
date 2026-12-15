@@ -2,87 +2,154 @@
     <div class="container">
     <div class="upload-home">
         <!-- 桌面端按钮 -->
-        <ToggleDark class="toggle-dark-button desktop-only"/>
-        <el-tooltip content="查看文档" placement="bottom" :disabled="disableTooltip">
-            <a href="https://cfbed.sanyue.de/qa/" target="_blank" class="info-container">
-                <font-awesome-icon icon="book" class="info-icon" size="lg"/>
-            </a>
-        </el-tooltip>
-        <el-input class="upload-folder" :class="{ 'active': isFolderInputActive, 'no-announcement': !announcementAvailable }" v-model="uploadFolder" placeholder="上传目录" @focus="isFolderInputActive = true" @blur="handleFolderInputBlur"></el-input>
-        <el-tooltip content="切换上传方式" placement="bottom" :disabled="disableTooltip">
-            <el-button class="upload-method-button desktop-only" @click="handleChangeUploadMethod">
+        <ToggleDark class="toggle-dark-button desktop-only" data-entry="down" data-entry-group="upload-tools"/>
+        <el-dropdown class="more-dropdown desktop-only" data-entry="down" data-entry-group="upload-tools" trigger="click" @command="handleDesktopMenuCommand">
+            <el-button class="more-button">
+                <font-awesome-icon icon="ellipsis-v" size="lg"/>
+            </el-button>
+            <template #dropdown>
+                <el-dropdown-menu>
+                    <el-dropdown-item command="showHistory">
+                        <font-awesome-icon icon="history" style="width: 16px; margin-right: 8px; text-align: center;"/>
+                        {{ $t('upload.history') }}
+                    </el-dropdown-item>
+                    <el-dropdown-item command="showAnnouncement" :disabled="!announcementAvailable">
+                        <font-awesome-icon icon="bullhorn" style="width: 16px; margin-right: 8px; text-align: center;"/>
+                        {{ $t('upload.announcement') }}
+                    </el-dropdown-item>
+                    <el-dropdown-item command="toggleLanguage">
+                        <font-awesome-icon icon="globe" style="width: 16px; margin-right: 8px; text-align: center;"/>
+                        {{ $i18n.locale === 'zh-CN' ? 'English' : '简体中文' }}
+                    </el-dropdown-item>
+                    <el-dropdown-item command="viewDocs">
+                        <font-awesome-icon icon="book" style="width: 16px; margin-right: 8px; text-align: center;"/>
+                        {{ $t('upload.viewDocs') }}
+                    </el-dropdown-item>
+                </el-dropdown-menu>
+            </template>
+        </el-dropdown>
+        <div class="upload-folder-container" data-entry="down" data-entry-group="upload-tools" :class="{ 'no-announcement': !announcementAvailable }">
+            <div class="upload-folder" :class="{ 'active': isFolderInputActive }">
+                <DirectorySuggestionInput
+                    v-if="showDirectorySuggestions"
+                    v-model="uploadFolder"
+                    class="inner-folder-input"
+                    :placeholder="$t('upload.folderPlaceholder')"
+                    @focus="handleFolderInputFocus"
+                    @blur="handleFolderInputBlur"
+                    @select="handleDirectorySelect"
+                />
+                <el-input
+                    v-else
+                    class="inner-folder-input"
+                    v-model="uploadFolder"
+                    :placeholder="$t('upload.folderPlaceholder')"
+                    @focus="handleFolderInputFocus"
+                    @blur="handleFolderInputBlur"
+                />
+            </div>
+            <DirectoryTreePicker
+                v-if="showDirectorySuggestions"
+                :current-directory="uploadFolder"
+                source="upload"
+                @select="handleDirectorySelect"
+            >
+                <template #trigger>
+                    <el-button class="directory-tree-trigger">
+                        <font-awesome-icon icon="folder-tree" />
+                    </el-button>
+                </template>
+            </DirectoryTreePicker>
+        </div>
+        <el-tooltip :content="$t('upload.switchUploadMethod')" placement="bottom" :disabled="disableTooltip" :show-after="1000">
+            <el-button class="upload-method-button desktop-only" data-entry="down" data-entry-group="upload-tools" @click="handleChangeUploadMethod">
                 <font-awesome-icon v-if="uploadMethod === 'default'"  icon="folder-open" class="upload-method-icon" size="lg"/>
                 <font-awesome-icon v-else-if="uploadMethod === 'paste'" icon="paste" class="upload-method-icon" size="lg"/>
             </el-button>
         </el-tooltip>
-        <el-tooltip content="上传记录" placement="bottom" :disabled="disableTooltip">
-            <el-button class="history-button desktop-only" @click="showHistory = true">
-                <font-awesome-icon icon="history" class="history-icon" size="lg"/>
-            </el-button>
-        </el-tooltip>
-        <el-tooltip v-if="announcementAvailable" content="查看公告" placement="bottom" :disabled="disableTooltip">
-            <el-button class="announcement-button desktop-only" @click="handleShowAnnouncement">
-                <font-awesome-icon icon="bullhorn" class="announcement-icon" size="lg"/>
-            </el-button>
-        </el-tooltip>
 
         <!-- 移动端更多按钮 -->
-        <el-dropdown class="mobile-more-dropdown mobile-only" trigger="click" @command="handleMobileMenuCommand">
+        <el-dropdown class="mobile-more-dropdown mobile-only" data-entry="down" data-entry-group="upload-tools" trigger="click" @command="handleMobileMenuCommand">
             <el-button class="mobile-more-button">
                 <font-awesome-icon icon="ellipsis-v" size="lg"/>
             </el-button>
             <template #dropdown>
                 <el-dropdown-menu>
                     <el-dropdown-item command="toggleTheme">
-                        <font-awesome-icon :icon="getThemeIcon()" style="margin-right: 8px;"/>
+                        <font-awesome-icon :icon="getThemeIcon()" style="width: 16px; margin-right: 8px; text-align: center;"/>
                         {{ getThemeText() }}
                     </el-dropdown-item>
                     <el-dropdown-item command="toggleUploadMethod">
-                        <font-awesome-icon :icon="uploadMethod === 'default' ? 'paste' : 'folder-open'" style="margin-right: 8px;"/>
-                        {{ uploadMethod === 'default' ? '粘贴上传' : '文件上传' }}
+                        <font-awesome-icon :icon="uploadMethod === 'default' ? 'paste' : 'folder-open'" style="width: 16px; margin-right: 8px; text-align: center;"/>
+                        {{ uploadMethod === 'default' ? $t('upload.pasteUpload') : $t('upload.fileUpload') }}
                     </el-dropdown-item>
                     <el-dropdown-item command="showHistory">
-                        <font-awesome-icon icon="history" style="margin-right: 8px;"/>
-                        上传记录
+                        <font-awesome-icon icon="history" style="width: 16px; margin-right: 8px; text-align: center;"/>
+                        {{ $t('upload.history') }}
                     </el-dropdown-item>
                     <el-dropdown-item command="showAnnouncement" :disabled="!announcementAvailable">
-                        <font-awesome-icon icon="bullhorn" style="margin-right: 8px;"/>
-                        查看公告
+                        <font-awesome-icon icon="bullhorn" style="width: 16px; margin-right: 8px; text-align: center;"/>
+                        {{ $t('upload.announcement') }}
+                    </el-dropdown-item>
+                    <el-dropdown-item command="toggleLanguage">
+                        <font-awesome-icon icon="globe" style="width: 16px; margin-right: 8px; text-align: center;"/>
+                        {{ $i18n.locale === 'zh-CN' ? 'English' : '简体中文' }}
+                    </el-dropdown-item>
+                    <el-dropdown-item command="viewDocs">
+                        <font-awesome-icon icon="book" style="width: 16px; margin-right: 8px; text-align: center;"/>
+                        {{ $t('upload.viewDocs') }}
                     </el-dropdown-item>
                 </el-dropdown-menu>
             </template>
         </el-dropdown>
-        <div class="toolbar-manage">
-            <el-button class="toolbar-manage-button" :class="{ 'active': isToolBarOpen}" size="large" @click="handleOpenToolbar" circle>
-                <font-awesome-icon v-if="!isToolBarOpen"  icon="bars" class="manage-icon" size="lg"/>
-                <font-awesome-icon v-else icon="times" class="manage-icon" size="lg"/>
+        <div
+            class="quick-toolbar"
+            data-entry="right"
+            :class="{ 'is-expanded': isQuickToolbarOpen }"
+            @mouseleave="handleQuickToolbarLeave"
+        >
+            <div class="quick-toolbar-actions">
+                <div class="quick-toolbar-actions-inner">
+                    <el-tooltip :disabled="disableTooltip || !isQuickToolbarOpen" :content="$t('upload.logout')" placement="left" :hide-after="0" :show-after="1000">
+                        <el-button class="quick-toolbar-button" @click="handleQuickToolbarCommand('logout')">
+                            <font-awesome-icon icon="sign-out-alt" class="quick-toolbar-icon"/>
+                        </el-button>
+                    </el-tooltip>
+                    <el-tooltip :disabled="disableTooltip || !isQuickToolbarOpen" :content="$t('upload.manage')" placement="left" :hide-after="0" :show-after="1000">
+                        <el-button class="quick-toolbar-button" @click="handleQuickToolbarCommand('manage')">
+                            <font-awesome-icon icon="cog" class="quick-toolbar-icon"/>
+                        </el-button>
+                    </el-tooltip>
+                    <el-tooltip :disabled="disableTooltip || !isQuickToolbarOpen" :content="$t('upload.linkFormat')" placement="left" :hide-after="0" :show-after="1000">
+                        <el-button class="quick-toolbar-button" @click="handleQuickToolbarCommand('linkFormat')">
+                            <font-awesome-icon icon="link" class="quick-toolbar-icon"/>
+                        </el-button>
+                    </el-tooltip>
+                </div>
+            </div>
+            <el-tooltip :disabled="disableTooltip" :content="$t('upload.settings')" placement="left" :hide-after="0" :show-after="1000">
+                <el-button class="quick-toolbar-button" @click="openCompressDialog">
+                    <font-awesome-icon icon="cloud-upload" class="quick-toolbar-icon"/>
+                </el-button>
+            </el-tooltip>
+            <el-button
+                class="quick-toolbar-button quick-toolbar-more"
+                :class="{ 'is-active': isQuickToolbarOpen }"
+                :aria-expanded="isQuickToolbarOpen"
+                @mouseenter="handleQuickToolbarMoreEnter"
+                @click="toggleQuickToolbar"
+            >
+                <font-awesome-icon icon="chevron-down" class="quick-toolbar-icon quick-toolbar-toggle-icon"/>
             </el-button>
         </div>
-        <div class="toolbar">
-            <el-tooltip :disabled="disableTooltip" content="上传设置" placement="top">
-                <el-button class="toolbar-button compress-button" :class="{ 'active': isToolBarOpen}" size="large" @click="openCompressDialog" circle>
-                    <font-awesome-icon icon="cloud-upload" class="compress-icon" size="lg"/>
-                </el-button>
-            </el-tooltip>
-            <el-tooltip :disabled="disableTooltip" content="链接格式" placement="left">
-                <el-button class="toolbar-button link-button" :class="{ 'active': isToolBarOpen}" size="large" @click="openUrlDialog" circle>
-                    <font-awesome-icon icon="link" class="link-icon" size="lg"/>
-                </el-button>
-            </el-tooltip>
-            <el-tooltip :disabled="disableTooltip" content="系统管理" placement="left">
-                <el-button class="toolbar-button config-button" :class="{ 'active': isToolBarOpen}" size="large" @click="handleManage" circle>
-                    <font-awesome-icon icon="cog" class="config-icon" size="lg"/>
-                </el-button>
-            </el-tooltip>
-            <el-tooltip :disabled="disableTooltip" content="退出登录" placement="left">
-                <el-button class="toolbar-button sign-out-button" :class="{ 'active': isToolBarOpen}" size="large" @click="handleLogout" circle>
-                    <font-awesome-icon icon="sign-out-alt" class="sign-out-icon" size="lg"/>
-                </el-button>
-            </el-tooltip>
-        </div>
         <Logo :useConfigLink="true" />
-        <div class="header">
-            <h1 class="title"><a class="main-title" href="https://github.com/MarSeventh/CloudFlare-ImgBed" target="_blank">{{ ownerName }}</a> ImgHub</h1>
+        <div class="header" data-entry="down">
+            <h1 class="title" data-entry-idle>
+                <span class="title-crayon-text" aria-hidden="true">{{ headerTitle }}</span>
+                <span class="title-base-text">
+                    <a class="main-title" href="https://github.com/MarSeventh/CloudFlare-ImgBed" target="_blank">{{ ownerName }}</a><template v-if="!configuredOwnerName"> ImgHub</template>
+                </span>
+            </h1>
         </div>
         <UploadForm 
             :selectedUrlForm="selectedUrlForm" 
@@ -100,18 +167,20 @@
             :uploadMethod="uploadMethod"
             :uploadFolder="uploadFolder"
             :convertToWebp="convertToWebp"
+            :expire="uploadExpire"
+            :expiryHint="expiryHint"
             class="upload"
         />
-        <el-dialog title="链接格式设置" v-model="showUrlDialog" :width="dialogWidth" :show-close="false" class="settings-dialog">
+        <el-dialog :title="$t('settings.linkFormatTitle')" v-model="showUrlDialog" :width="dialogWidth" :show-close="false" class="settings-dialog settings-dialog-scope">
             <div class="dialog-section">
                 <div class="section-header">
-                    <span class="section-title">默认复制链接</span>
+                    <span class="section-title">{{ $t('settings.defaultCopyLink') }}</span>
                 </div>
                 <div class="section-content">
                     <el-radio-group v-model="selectedUrlForm" @change="changeUrlForm" class="radio-card-group grid-2x2">
                         <el-radio value="url" class="radio-card">
                             <font-awesome-icon icon="link" class="radio-icon"/>
-                            <span>原始链接</span>
+                            <span>{{ $t('settings.rawLink') }}</span>
                         </el-radio>
                         <el-radio value="md" class="radio-card">
                             <font-awesome-icon icon="code" class="radio-icon"/>
@@ -131,31 +200,42 @@
             
             <div class="dialog-section">
                 <div class="section-header">
-                    <span class="section-title">自定义链接</span>
-                    <el-tooltip content="默认链接为https://your.domain/file/xxx.jpg <br> 如果启用自定义链接格式，只保留xxx.jpg部分，其他部分请自行输入" placement="top" raw-content>
+                    <span class="section-title">{{ $t('settings.customLink') }}</span>
+                    <el-tooltip :content="$t('settings.customLinkTooltip')" placement="top" raw-content>
                         <font-awesome-icon icon="question-circle" class="section-help-icon"/>
                     </el-tooltip>
                 </div>
                 <div class="section-content">
+                    <div v-if="userConfig?.urlPrefix" class="default-url-prefix">
+                        <span>{{ $t('settings.currentDefaultUrlPrefix') }}</span>
+                        <el-input
+                            :model-value="userConfig.urlPrefix"
+                            :title="userConfig.urlPrefix"
+                            :aria-label="$t('settings.currentDefaultUrlPrefix')"
+                            readonly
+                            size="small"
+                        />
+                    </div>
                     <div class="setting-item">
-                        <span class="setting-label">启用自定义</span>
+                        <span class="setting-label">{{ $t('settings.enableCustom') }}</span>
                         <el-switch v-model="useCustomUrl" active-value="true" inactive-value="false" />
                     </div>
                     <div class="setting-item" v-if="useCustomUrl === 'true'">
-                        <span class="setting-label">自定义前缀</span>
-                        <el-input v-model="customUrlPrefix" placeholder="请输入自定义链接前缀" class="setting-input"/>
+                        <span class="setting-label">{{ $t('settings.customPrefix') }}</span>
+                        <el-input v-model="customUrlPrefix" :placeholder="$t('settings.customPrefixPlaceholder')" class="setting-input"/>
                     </div>
                 </div>
             </div>
             
             <div class="dialog-action">
-                <el-button type="primary" @click="showUrlDialog = false" class="confirm-btn">确定</el-button>
+                <el-button type="primary" @click="showUrlDialog = false" class="confirm-btn">{{ $t('settings.confirm') }}</el-button>
             </div>
         </el-dialog>
         <UploadSettingsDialog
             v-model="showCompressDialog"
             v-model:uploadChannel="uploadChannel"
             v-model:channelName="channelName"
+            :availableChannels="availableChannels"
             :currentChannelList="currentChannelList"
             v-model:uploadFolder="uploadFolder"
             v-model:autoRetry="autoRetry"
@@ -165,14 +245,16 @@
             v-model:compressBar="compressBar"
             v-model:compressQuality="compressQuality"
             v-model:serverCompress="serverCompress"
+            v-model:expire="expire"
+            :fileExpiry="fileExpiry"
         />
     </div>
     <Footer class="footer"/>
-    <el-dialog title="公告" v-model="showAnnouncementDialog" :width="dialogWidth" :show-close="false" :close-on-click-modal="false" :close-on-press-escape="false" center>
+    <el-dialog :title="$t('upload.announcementTitle')" v-model="showAnnouncementDialog" :width="dialogWidth" :show-close="false" :close-on-click-modal="false" :close-on-press-escape="false" center>
         <div v-html="announcementContent"></div>
         <template #footer>
             <span class="dialog-footer">
-                <el-button type="primary" @click="showAnnouncementDialog = false">我已知晓！</el-button>
+                <el-button type="primary" @click="acknowledgeAnnouncement">{{ $t('upload.announcementAck') }}</el-button>
             </span>
         </template>
     </el-dialog>
@@ -185,12 +267,15 @@ import UploadForm from '@/components/upload/UploadForm.vue'
 import Footer from '@/components/Footer.vue'
 import ToggleDark from '@/components/ToggleDark.vue'
 import Logo from '@/components/Logo.vue'
+import { setLocale } from '@/locales'
 import UploadHistory from '@/components/upload/UploadHistory.vue'
 import UploadSettingsDialog from '@/components/upload/UploadSettingsDialog.vue'
+import { EXPIRE_FOREVER, effectiveUploadExpire, formatExpireOption, getUploadFileExpiry, resolveUploadExpire } from '@/utils/fileExpiry'
+import DirectoryTreePicker from '@/components/DirectoryTreePicker.vue'
+import DirectorySuggestionInput from '@/components/DirectorySuggestionInput.vue'
 import backgroundManager from '@/mixins/backgroundManager'
 import axios from '@/utils/axios'
 import { ref } from 'vue'
-import cookies from 'vue-cookies'
 import { mapGetters } from 'vuex'
 import { validateFolderPath } from '@/utils/pathValidator'
 
@@ -214,13 +299,16 @@ export default {
             customUrlPrefix: '', //自定义链接前缀
             useCustomUrl: 'false', //是否启用自定义链接格式
             autoRetry: true, //失败自动切换
+            expire: '', // 文件有效期选项
             useDefaultWallPaper: false,
-            isToolBarOpen: false, //是否打开工具栏
             uploadMethod: 'default', //上传方式
             uploadFolder: '', // 上传文件夹
             isFolderInputActive: false,
+            isQuickToolbarOpen: false,
+            isQuickToolbarPinned: false,
             showAnnouncementDialog: false, // 控制公告弹窗的显示
             announcementContent: '', // 公告内容
+            displayedAnnouncementRefreshAt: null, // 当前弹窗所展示的公告版本
             showHistory: false,
             themeMode: 'auto', // 主题模式：light, dark, auto
         }
@@ -279,6 +367,9 @@ export default {
         autoRetry(val) {
             this.$store.commit('setStoreAutoRetry', val)
         },
+        expire(val) {
+            this.$store.commit('setStoreExpire', val)
+        },
         uploadFolder(val) {
             // 实时输入时用非 strict 模式，不检查末尾的单独 . 以允许继续输入如 .123
             if (this.validateUploadFolder(val, false)) {
@@ -296,9 +387,30 @@ export default {
         }
     },
     computed: {
-        ...mapGetters(['userConfig', 'uploadCopyUrlForm', 'compressConfig', 'storeUploadChannel', 'storeChannelName', 'storeUploadNameType', 'customUrlSettings', 'storeAutoRetry', 'storeUploadMethod', 'storeUploadFolder']),
+        ...mapGetters(['userConfig', 'uploadCopyUrlForm', 'compressConfig', 'storeUploadChannel', 'storeChannelName', 'storeUploadNameType', 'customUrlSettings', 'storeAutoRetry', 'storeUploadMethod', 'storeUploadFolder', 'storeExpire']),
+        // 文件有效期（未开启或后端不支持时为 undefined）
+        fileExpiry() {
+            return getUploadFileExpiry(this.userConfig)
+        },
+        // 实际发送的 expire 参数：不允许自选时不发送，选择失效时退回默认值
+        uploadExpire() {
+            return resolveUploadExpire(this.fileExpiry, this.expire)
+        },
+        expiryHint() {
+            const option = effectiveUploadExpire(this.fileExpiry, this.uploadExpire)
+            return option === EXPIRE_FOREVER ? '' : this.$t('fileExpiry.uploadHint', { duration: formatExpireOption(option, this.$t) })
+        },
+        configuredOwnerName() {
+            const name = this.userConfig?.ownerName
+            return typeof name === 'string' || (typeof name === 'number' && Number.isFinite(name))
+                ? String(name).trim()
+                : ''
+        },
         ownerName() {
-            return this.userConfig?.ownerName || 'Sanyue'
+            return this.configuredOwnerName || 'Sanyue'
+        },
+        headerTitle() {
+            return this.configuredOwnerName || 'Sanyue ImgHub'
         },
         dialogWidth() {
             return window.innerWidth > 768 ? '50%' : '90%'
@@ -313,6 +425,10 @@ export default {
         announcementAvailable() {
             return !!this.userConfig?.announcement
         },
+        // 是否显示目录候选项（从 userConfig 获取）
+        showDirectorySuggestions() {
+            return this.userConfig?.showDirectorySuggestions ?? false
+        },
         // 当前渠道类型对应的渠道列表
         currentChannelList() {
             return this.availableChannels[this.uploadChannel] || []
@@ -320,7 +436,7 @@ export default {
     },
     mounted() {
         // 初始化背景图，启用自动创建元素
-        this.initializeBackground('uploadBkImg', '.container', false, true)
+        this.initializeBackground('uploadBkImg', '.container', true, true)
 
         // 读取用户选择的链接格式
         this.selectedUrlForm = this.uploadCopyUrlForm || 'url'
@@ -334,6 +450,8 @@ export default {
         this.uploadChannel = this.storeUploadChannel || this.userConfig?.defaultUploadChannel || 'telegram'
         // 用户定义的失败自动切换
         this.autoRetry = this.storeAutoRetry
+        // 上次选择的文件有效期
+        this.expire = this.storeExpire || ''
         // 读取用户选择的上传文件命名方式
         this.uploadNameType = this.storeUploadNameType || this.userConfig?.defaultUploadNameType || 'default'
         // 读取用户自定义链接格式
@@ -358,14 +476,7 @@ export default {
             this.themeMode = 'light'
         }
 
-        // 首次访问公告
-        const visited = localStorage.getItem('visitedUploadHome')
-        const announcement = this.userConfig?.announcement
-        if (!visited && announcement) {
-            this.announcementContent = announcement
-            this.showAnnouncementDialog = true
-            localStorage.setItem('visitedUploadHome', 'true')
-        }
+        this.showAnnouncementIfNeeded()
     },
     components: {
         UploadForm,
@@ -373,13 +484,15 @@ export default {
         ToggleDark,
         Logo,
         UploadHistory,
-        UploadSettingsDialog
+        UploadSettingsDialog,
+        DirectoryTreePicker,
+        DirectorySuggestionInput
     },
     methods: {
         // 获取可用渠道列表
         async fetchAvailableChannels() {
             try {
-                const response = await axios.get('/api/channels')
+                const response = await axios.get('/api/channels', { withAuthCode: true })
                 if (response.data) {
                     this.availableChannels = response.data
                     // 恢复渠道名称：优先持久化的值，其次系统默认配置
@@ -412,12 +525,13 @@ export default {
             }
             const result = validateFolderPath(path, { strict })
             if (!result.valid) {
-                // 将错误消息中的"目标目录"替换为"上传目录"以保持原有的提示风格
-                const errorMessage = result.error.replace('目标目录', '上传目录')
-                this.$message.error(errorMessage)
+                this.$message.error(result.error)
                 return false
             }
             return true
+        },
+        handleFolderInputFocus() {
+            this.isFolderInputActive = true
         },
         handleFolderInputBlur() {
             this.isFolderInputActive = false
@@ -452,9 +566,11 @@ export default {
             this.showUrlDialog = true
         },
         handleLogout() {
-            cookies.remove('authCode')
-            this.$router.push('/login')
-            this.$message.success('已退出登录')
+            axios.post('/api/auth/logout', { authType: 'user' }, { withCredentials: true }).finally(() => {
+                this.$store.commit('setUserLoggedIn', false);
+                this.$router.push('/login')
+                this.$message.success(this.$t('upload.logoutSuccess'))
+            })
         },
         changeUrlForm() {
             this.$store.commit('setUploadCopyUrlForm', this.selectedUrlForm)
@@ -471,15 +587,31 @@ export default {
         updateStoreUploadNameType(value) {
             this.$store.commit('setStoreUploadNameType', value)
         },
-        handleOpenToolbar () {
-            this.isToolBarOpen = !this.isToolBarOpen
-            // 等过渡动画结束，向active类添加pointer-events属性，使其可以点击
-            setTimeout(() => {
-                const buttons = document.querySelectorAll('.toolbar-button')
-                buttons.forEach(button => {
-                    button.style.pointerEvents = this.isToolBarOpen? 'auto' : 'none'
-                })
-            }, 300)
+        handleQuickToolbarMoreEnter() {
+            this.isQuickToolbarOpen = true
+        },
+        handleQuickToolbarLeave() {
+            if (!this.isQuickToolbarPinned) {
+                this.isQuickToolbarOpen = false
+            }
+        },
+        toggleQuickToolbar() {
+            this.isQuickToolbarPinned = !this.isQuickToolbarPinned
+            this.isQuickToolbarOpen = this.isQuickToolbarPinned
+        },
+        closeQuickToolbar() {
+            this.isQuickToolbarPinned = false
+            this.isQuickToolbarOpen = false
+        },
+        handleQuickToolbarCommand(command) {
+            this.closeQuickToolbar()
+            if (command === 'linkFormat') {
+                this.openUrlDialog()
+            } else if (command === 'manage') {
+                this.handleManage()
+            } else if (command === 'logout') {
+                this.handleLogout()
+            }
         },
         handleChangeUploadMethod() {
             this.uploadMethod = this.uploadMethod === 'default'? 'paste' : 'default'
@@ -505,10 +637,27 @@ export default {
                 }
             } else if (command === 'toggleUploadMethod') {
                 this.handleChangeUploadMethod()
+            } else if (command === 'viewDocs') {
+                window.open('https://cfbed.sanyue.de/qa/', '_blank')
             } else if (command === 'showHistory') {
                 this.showHistory = true
             } else if (command === 'showAnnouncement') {
                 this.handleShowAnnouncement()
+            } else if (command === 'toggleLanguage') {
+                const next = this.$i18n.locale === 'zh-CN' ? 'en' : 'zh-CN'
+                setLocale(next)
+            }
+        },
+        handleDesktopMenuCommand(command) {
+            if (command === 'viewDocs') {
+                window.open('https://cfbed.sanyue.de/qa/', '_blank')
+            } else if (command === 'showHistory') {
+                this.showHistory = true
+            } else if (command === 'showAnnouncement') {
+                this.handleShowAnnouncement()
+            } else if (command === 'toggleLanguage') {
+                const next = this.$i18n.locale === 'zh-CN' ? 'en' : 'zh-CN'
+                setLocale(next)
             }
         },
         getThemeIcon() {
@@ -519,17 +668,64 @@ export default {
         },
         getThemeText() {
             // 显示下一个模式的文字
-            if (this.themeMode === 'auto') return '浅色模式'
-            if (this.themeMode === 'light') return '深色模式'
-            return '自动模式'
+            if (this.themeMode === 'auto') return this.$t('theme.lightMode')
+            if (this.themeMode === 'light') return this.$t('theme.darkMode')
+            return this.$t('theme.autoMode')
         },
         handleShowAnnouncement() {
             const announcement = this.userConfig?.announcement
             if (announcement) {
-                this.announcementContent = announcement
-                this.showAnnouncementDialog = true
+                this.openAnnouncement(announcement)
             } else {
-                this.$message.info('暂无公告')
+                this.$message.info(this.$t('upload.noAnnouncement'))
+            }
+        },
+        getAnnouncementRefreshAt() {
+            const refreshAt = Number(this.userConfig?.announcementRefreshAt)
+            return Number.isFinite(refreshAt) && refreshAt > 0 ? refreshAt : null
+        },
+        openAnnouncement(announcement) {
+            this.announcementContent = announcement
+            this.displayedAnnouncementRefreshAt = this.getAnnouncementRefreshAt()
+            this.showAnnouncementDialog = true
+        },
+        showAnnouncementIfNeeded() {
+            const announcement = this.userConfig?.announcement
+            if (!announcement) return
+
+            const refreshAt = this.getAnnouncementRefreshAt()
+            if (refreshAt) {
+                const acknowledgedRefreshAt = Number(localStorage.getItem('announcementAcknowledgedRefreshAt'))
+                if (!Number.isFinite(acknowledgedRefreshAt) || refreshAt > acknowledgedRefreshAt) {
+                    this.openAnnouncement(announcement)
+                }
+                return
+            }
+
+            // 尚未产生刷新时间的旧公告在升级后再展示一次，确认后使用新版时间标记。
+            if (!localStorage.getItem('announcementAcknowledgedAt')) {
+                this.openAnnouncement(announcement)
+            }
+        },
+        acknowledgeAnnouncement() {
+            localStorage.setItem('announcementAcknowledgedAt', String(Date.now()))
+
+            if (this.displayedAnnouncementRefreshAt) {
+                localStorage.setItem(
+                    'announcementAcknowledgedRefreshAt',
+                    String(this.displayedAnnouncementRefreshAt)
+                )
+            }
+
+            this.showAnnouncementDialog = false
+        },
+        // 处理目录选择
+        handleDirectorySelect(path) {
+            // 填入选择的目录路径
+            this.uploadFolder = path
+            // 触发路径验证逻辑
+            if (this.validateUploadFolder(path, true)) {
+                this.$store.commit('setStoreUploadFolder', path)
             }
         }
     }
@@ -638,34 +834,67 @@ export default {
 }
 
 .toggle-dark-button {
-    border: none;
-    transition: all 0.3s ease;
-    background-color: var(--toolbar-button-bg-color);
-    box-shadow: var(--toolbar-button-shadow);
-    backdrop-filter: blur(10px);
+    width: 2.5rem;
+    height: 2.5rem;
+    box-sizing: border-box;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    border: 1px solid var(--glass-border);
+    transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+    background-color: var(--glass-bg);
+    box-shadow: none;
     border-radius: 12px;
     position: fixed;
     top: 30px;
+    right: 80px;
+    padding: 0;
+}
+.more-dropdown {
+    position: fixed;
+    top: 30px;
     right: 30px;
+    z-index: 100;
+}
+.more-dropdown .more-button {
+    width: 2.5rem;
+    height: 2.5rem;
+    box-sizing: border-box;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    border: 1px solid var(--glass-border);
+    transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+    background-color: var(--glass-bg);
+    box-shadow: none;
+    color: var(--theme-toggle-color);
+    border-radius: 12px;
+    outline: none;
+    padding: 0;
+}
+.more-dropdown .more-button:hover {
+    transform: scale(1.05);
+    border-color: var(--glass-border-hover);
 }
 
 .upload-method-button {
     width: 2.5rem;
     height: 2.5rem;
+    box-sizing: border-box;
     display: flex;
     justify-content: center;
     align-items: center;
-    border: none;
-    transition: all 0.3s ease;
-    background-color: var(--toolbar-button-bg-color);
-    box-shadow: var(--toolbar-button-shadow);
-    backdrop-filter: blur(10px);
+    border: 1px solid var(--glass-border);
+    transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+    background-color: var(--glass-bg);
+    box-shadow: none;
     color: var(--theme-toggle-color);
     border-radius: 12px;
     position: fixed;
     top: 30px;
     right: 130px;
     outline: none;
+    padding: 0;
 }
 @media (max-width: 768px) {
     .upload-method-button {
@@ -676,73 +905,20 @@ export default {
 .upload-method-icon {
     outline: none;
 }
-
-.history-button {
-    width: 2.5rem;
-    height: 2.5rem;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    position: fixed;
-    top: 30px;
-    right: 180px;
-    border: none;
-    transition: all 0.3s ease;
-    background-color: var(--toolbar-button-bg-color);
-    box-shadow: var(--toolbar-button-shadow);
-    backdrop-filter: blur(10px);
-    color: var(--theme-toggle-color);
-    z-index: 100;
-    border-radius: 12px;
-    outline: none;
+/* 右上角工具按钮内的图标统一尺寸(与 ToggleDark 的 1.5em 对齐) */
+.more-button .svg-inline--fa,
+.upload-method-button .svg-inline--fa {
+    font-size: 1.5em;
 }
-@media (max-width: 768px) {
-    .history-button {
-        width: 2rem;
-        height: 2rem;
-        top: 85px;
-        right: 80px;
-    }
-}
-.history-button:hover {
-    transform: scale(1.05);
-    box-shadow: var(--toolbar-button-shadow-hover);
-}
-
-/* 公告按钮 */
-.announcement-button {
-    width: 2.5rem;
-    height: 2.5rem;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    position: fixed;
-    top: 30px;
-    right: 230px;
-    border: none;
-    transition: all 0.3s ease;
-    background-color: var(--toolbar-button-bg-color);
-    box-shadow: var(--toolbar-button-shadow);
-    backdrop-filter: blur(10px);
-    color: var(--theme-toggle-color);
-    z-index: 100;
-    border-radius: 12px;
-    outline: none;
-}
-.announcement-button:hover:not(:disabled) {
-    transform: scale(1.05);
-    box-shadow: var(--toolbar-button-shadow-hover);
-}
-.announcement-button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
+.directory-tree-trigger .svg-inline--fa {
+    font-size: 1.2em;
 }
 
 /* 移动端更多按钮 */
 .mobile-more-dropdown {
     position: fixed;
     top: 30px;
-    right: 30px;
+    right: 18px;
     z-index: 100;
 }
 .mobile-more-button {
@@ -751,11 +927,10 @@ export default {
     display: flex;
     justify-content: center;
     align-items: center;
-    border: none;
-    transition: all 0.3s ease;
-    background-color: var(--toolbar-button-bg-color);
-    box-shadow: var(--toolbar-button-shadow);
-    backdrop-filter: blur(10px);
+    border: 1px solid var(--glass-border);
+    transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+    background-color: var(--glass-bg);
+    box-shadow: none;
     color: var(--theme-toggle-color);
     border-radius: 12px;
     outline: none;
@@ -763,22 +938,39 @@ export default {
 }
 .mobile-more-button:hover {
     transform: scale(1.05);
-    box-shadow: var(--toolbar-button-shadow-hover);
+    border-color: var(--glass-border-hover);
+}
+
+/* 上传文件输入框容器样式 */
+.upload-folder-container {
+    display: flex;
+    align-items: center;
+    position: fixed;
+    top: 30px;
+    right: 180px;
+    z-index: 100;
+}
+.upload-folder-container.no-announcement {
+    right: 180px;
+}
+@media (max-width: 768px) {
+    .upload-folder-container {
+        right: 58px;
+    }
+    .upload-folder-container.no-announcement {
+        right: 58px;
+    }
 }
 
 /* 上传文件输入框样式 */
 .upload-folder {
     width: 100px;
     height: 2.5rem;
-    position: fixed;
-    top: 30px;
-    right: 280px;
-    z-index: 100;
     border-radius: 12px;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
     transition: all 0.3s ease, width 0.4s ease;
-}
-.upload-folder.no-announcement {
-    right: 230px;
 }
 .upload-folder.active {
     width: 200px;
@@ -787,192 +979,231 @@ export default {
     .upload-folder {
         width: 80px;
         height: 2rem;
-        right: 110px;
-    }
-    .upload-folder.no-announcement {
-        right: 110px;
     }
     .upload-folder.active {
         width: 120px;
     }
 }
-.upload-folder :deep(.el-input__wrapper) {
-    border-radius: 12px;
-    background-color: var(--toolbar-button-bg-color);
-    box-shadow: var(--toolbar-button-shadow);
-    backdrop-filter: blur(10px);
-    border: none;
-}
 
-
-.info-container {
+/* 目录树触发按钮 */
+.directory-tree-trigger {
     width: 2.5rem;
     height: 2.5rem;
     display: flex;
     justify-content: center;
     align-items: center;
-    border: none;
-    background-color: var(--toolbar-button-bg-color);
-    box-shadow: var(--toolbar-button-shadow);
-    backdrop-filter: blur(10px);
-    border-radius: 12px;
+    box-sizing: border-box;
+    border: 1px solid var(--glass-border);
+    margin-left: 10px;
+    background-color: var(--glass-bg);
+    box-shadow: var(--glass-shadow);
     color: var(--theme-toggle-color);
-    transition: all 0.3s ease;
-    position: fixed;
-    top: 30px;
-    right: 80px;
-    cursor: pointer;
-}
-.info-icon {
+    border-radius: 12px;
     outline: none;
+    cursor: pointer;
+    transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+}
+.directory-tree-trigger:hover {
+    border-color: var(--glass-border-hover);
+    transform: scale(1.05);
 }
 @media (max-width: 768px) {
-    .info-container {
+    .directory-tree-trigger {
         width: 2rem;
         height: 2rem;
-        right: 70px;
+    }
+    .directory-tree-trigger .svg-inline--fa {
+        font-size: 1.1em;
     }
 }
 
-.toolbar-manage {
-    position: fixed;
-    bottom: 50px;
-    right: 30px;
-    z-index: 200;
-}
-.toolbar-manage-button {
-    border: none;
-    transition: all 0.3s ease, border-radius 0.4s ease;
-    margin-left: 0;
-    background-color: var(--toolbar-button-bg-color);
-    box-shadow: var(--toolbar-button-shadow);
-    backdrop-filter: blur(10px);
-    color: var(--toolbar-button-color);
-    outline: none;
-    border-radius: 12px;
-}
-.toolbar-manage-button.active {
-    border-radius: 50%;
+.upload-folder :deep(.inner-folder-input) {
+    width: 100%;
+    height: 100%;
 }
 
-.toolbar {
+.upload-folder :deep(.el-input) {
+    height: 100%;
+    box-sizing: border-box;
+}
+
+.upload-folder :deep(.el-input__wrapper) {
+    border-radius: 12px;
+    background-color: var(--glass-bg);
+    backdrop-filter: blur(20px) saturate(1.4);
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+    box-shadow: var(--glass-shadow);
+    border: 1px solid var(--glass-border);
+    height: 100%;
+    padding: 0 10px;
+    box-sizing: border-box;
+    transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease !important;
+}
+.upload-folder :deep(.el-input__wrapper:hover) {
+    background-color: color-mix(in srgb, var(--el-fill-color-blank) 85%, transparent);
+    border-color: var(--glass-border-hover);
+}
+html.dark .upload-folder :deep(.el-input__wrapper:hover) {
+    background-color: color-mix(in srgb, var(--el-bg-color) 88%, transparent);
+    border-color: var(--glass-border-hover);
+}
+
+.upload-folder :deep(.el-input__wrapper.is-focus),
+.upload-folder :deep(.el-input__wrapper:focus-within) {
+    border-color: var(--glass-border);
+    box-shadow: var(--glass-shadow) !important;
+}
+
+.quick-toolbar {
+    --quick-toolbar-size: 2.5rem;
+    --quick-toolbar-button-size: calc(var(--quick-toolbar-size) - 6px);
+
     position: fixed;
     bottom: 50px;
     right: 30px;
+    width: var(--quick-toolbar-size);
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     align-items: center;
-    z-index: 100;
+    gap: 0;
+    z-index: 200;
+    padding: 3px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background-color: var(--glass-bg);
+    box-shadow: none;
+    transition: background-color 0.24s ease, border-color 0.24s ease;
+}
+.toggle-dark-button,
+.more-dropdown .more-button,
+.upload-method-button,
+.mobile-more-button,
+.directory-tree-trigger,
+.quick-toolbar {
+    backdrop-filter: blur(20px) saturate(1.4);
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
 }
 
-.toolbar-button {
+.quick-toolbar-button {
+    width: var(--quick-toolbar-button-size);
+    height: var(--quick-toolbar-button-size);
     border: none;
-    transition: all 0.3s ease;
+    transition: transform 0.22s ease, background-color 0.22s ease, box-shadow 0.22s ease, color 0.22s ease;
     margin-left: 0;
-    background-color: var(--toolbar-button-bg-color);
-    box-shadow: var(--toolbar-button-shadow);
-    backdrop-filter: blur(10px);
+    padding: 0;
+    border-radius: 999px;
+    background-color: transparent;
+    box-shadow: none;
     color: var(--toolbar-button-color);
+    outline: none;
+}
+.quick-toolbar-actions {
+    display: grid;
+    grid-template-rows: 0fr;
+    width: 100%;
+    margin-bottom: 0;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(12px);
+    transform-origin: bottom center;
+    transition:
+        grid-template-rows 0.52s cubic-bezier(0.16, 1, 0.3, 1),
+        margin-bottom 0.52s cubic-bezier(0.16, 1, 0.3, 1),
+        opacity 0.32s ease,
+        transform 0.52s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.quick-toolbar.is-expanded .quick-toolbar-actions {
+    grid-template-rows: 1fr;
+    margin-bottom: 4px;
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+}
+.quick-toolbar-actions-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    min-height: 0;
+    overflow: hidden;
+}
+.quick-toolbar-more.is-active {
+    background-color: var(--upload-action-btn-hover-bg);
+    box-shadow: var(--upload-action-btn-shadow);
+}
+.quick-toolbar-more {
+    margin-top: 4px;
+}
+.quick-toolbar-icon {
+    font-size: 16px;
+}
+.quick-toolbar-toggle-icon {
+    transform: rotate(180deg);
+    transition: transform 0.32s ease;
+}
+.quick-toolbar-more.is-active .quick-toolbar-toggle-icon {
+    transform: rotate(0deg);
 }
 
 /* 按钮悬停效果 */
-.upload-folder:hover,
-.toggle-dark-button:hover,
 .info-container:hover,
-.upload-method-button:hover,
-.toolbar-manage-button:hover,
-.toolbar-button:hover {
+.quick-toolbar-button:hover {
     transform: scale(1.05);
-    box-shadow: var(--toolbar-button-shadow-hover);
+    background-color: var(--upload-action-btn-hover-bg);
+    box-shadow: var(--upload-action-btn-hover-shadow);
+}
+.quick-toolbar:hover {
+    border-color: var(--glass-border-hover);
+}
+.quick-toolbar-button:hover {
+    transform: none;
+}
+.toggle-dark-button:hover,
+.upload-method-button:hover {
+    transform: scale(1.05);
+    border-color: var(--glass-border-hover);
+}
+.upload-folder:hover :deep(.el-input__wrapper) {
+    background-color: color-mix(in srgb, var(--el-fill-color-blank) 85%, transparent);
+    border-color: var(--glass-border-hover);
+}
+html.dark .upload-folder:hover :deep(.el-input__wrapper) {
+    background-color: color-mix(in srgb, var(--el-bg-color) 88%, transparent);
+    border-color: var(--glass-border-hover);
 }
 
-/* 按钮形成扇形 */
-.compress-button {
-    position: fixed;
-    bottom: 50px;
-    right: 30px;
-    opacity: 0;
-    transition: all 0.3s ease, transform 0.4s cubic-bezier(0.68, -0.55, 0.27, 1.55), opacity 0.3s cubic-bezier(0.68, -0.55, 0.27, 1.55);
-    pointer-events: none;
-}
-.compress-button.active {
-    transform: translateY(-75px);
-    opacity: 1;
-}
+@media (max-width: 768px) {
+    .quick-toolbar {
+        --quick-toolbar-size: 2rem;
+        --quick-toolbar-button-size: calc(var(--quick-toolbar-size) - 4px);
 
-.link-button {
-    position: fixed;
-    bottom: 50px;
-    right: 30px;
-    opacity: 0;
-    transition: all 0.3s ease, transform 0.4s cubic-bezier(0.68, -0.55, 0.27, 1.55), opacity 0.3s cubic-bezier(0.68, -0.55, 0.27, 1.55);
-    pointer-events: none;
-}
-.link-button.active {
-    transform: translateY(-58px) translateX(-50px);
-    opacity: 1;
-}
-
-.config-button {
-    position: fixed;
-    bottom: 50px;
-    right: 30px;
-    opacity: 0;
-    transition: all 0.3s ease, transform 0.4s cubic-bezier(0.68, -0.55, 0.27, 1.55), opacity 0.3s cubic-bezier(0.68, -0.55, 0.27, 1.55);
-    pointer-events: none;
-}
-.config-button.active {
-    transform: translateY(-11px) translateX(-75px);
-    opacity: 1;
-}
-
-.sign-out-button {
-    position: fixed;
-    bottom: 50px;
-    right: 30px;
-    opacity: 0;
-    transition: all 0.3s ease, transform 0.4s cubic-bezier(0.68, -0.55, 0.27, 1.55), opacity 0.3s cubic-bezier(0.68, -0.55, 0.27, 1.55);
-    pointer-events: none;
-}
-.sign-out-button.active {
-    transform: translateY(42px) translateX(-68px);
-    opacity: 1;
-}
-
-/* 非移动端时的图标动画样式 */
-@media (min-width: 768px) {
-    .compress-button:hover {
-        transform: translateY(-77px);
+        right: 18px;
+        bottom: max(72px, calc(6vh + 20px + env(safe-area-inset-bottom)));
+        padding: 2px;
     }
-    .link-button:hover {
-        transform: translateY(-60px) translateX(-52px);
+    .quick-toolbar-actions {
+        margin-bottom: 0;
     }
-    .config-button:hover {
-        transform: translateY(-12px) translateX(-77px);
+    .quick-toolbar.is-expanded .quick-toolbar-actions {
+        margin-bottom: 3px;
     }
-    .sign-out-button:hover {
-        transform: translateY(44px) translateX(-70px);
+    .quick-toolbar-actions-inner {
+        gap: 2px;
     }
-
-    .compress-icon:hover {
-        animation: scale 0.5s ease-in-out;
+    .quick-toolbar-more {
+        margin-top: 3px;
     }
-    .config-icon:hover {
-        animation: spin 0.5s ease-in-out;
-    }
-    .link-icon:hover {
-        animation: rotate-shake 0.5s ease-in-out;
-    }
-    .sign-out-icon:hover {
-        animation: shake 0.5s ease-in-out;
+    .quick-toolbar-icon {
+        font-size: 14px;
     }
 }
 
 
 :deep(.el-dialog) {
     border-radius: 12px;
+    border: 1px solid var(--glass-border);
     background-color: var(--dialog-bg-color);
-    backdrop-filter: blur(10px);
     box-shadow: var(--dialog-box-shadow);
 }
 .dialog-action {
@@ -996,19 +1227,32 @@ export default {
     transition: all 0.3s ease;
 }
 .title {
-    font-size: 2.5rem;
+    font-size: 2.25rem;
     font-weight: 400;
-    font-family: 'Righteous', 'Noto Sans SC', sans-serif;
+    font-family: 'Pacifico', 'Noto Sans SC', sans-serif;
+    /* 固定行高使字体加载前后的布局一致。 */
+    line-height: 1.75;
+    color: var(--upload-title-text-color);
+    text-shadow: var(--upload-title-text-shadow);
     position: relative;
+    isolation: isolate;
     padding-bottom: 8px;
     cursor: pointer;
-    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1), filter 0.25s ease;
     animation: float 4s ease-in-out infinite;
+    /* 持续浮动使用同一合成层，使小于一像素的位移连续呈现。 */
+    will-change: transform;
+    backface-visibility: hidden;
     letter-spacing: 3px;
 }
 .title:hover {
-    transform: scale(1.08) translateY(-3px);
-    filter: drop-shadow(0 0 20px var(--el-upload-dragger-uniform-color));
+    transform: scale(1.08);
+    filter: drop-shadow(0 0 20px var(--upload-title-hover-glow));
+}
+
+/* 加载期间保持浮动起点，飞入完成后开始循环。 */
+html.entry-loading .title {
+    animation-play-state: paused;
 }
 .title::after {
     content: '';
@@ -1016,68 +1260,130 @@ export default {
     bottom: 0;
     left: 50%;
     transform: translateX(-50%);
+    z-index: 0;
     width: 0;
     height: 3px;
-    background: linear-gradient(90deg, 
-        transparent, 
-        var(--el-upload-dragger-uniform-color), 
-        transparent);
+    background: var(--upload-title-underline-bg);
     border-radius: 3px;
     transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-    box-shadow: 0 0 10px var(--el-upload-dragger-uniform-color);
+    box-shadow: var(--upload-title-underline-shadow);
 }
 .title:hover::after {
     width: 80%;
 }
 
-/* 动态流光标题 */
 .main-title {
-    background: var(--upload-main-title-color);
-    background-size: 200% auto;
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
+    color: var(--upload-main-title-color);
     text-decoration: none;
     display: inline-block;
-    animation: titleShimmer 3s ease-in-out infinite;
     position: relative;
     filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.3));
 }
 
-
-
-.title:hover .main-title {
-    animation: titleShimmer 1s ease-in-out infinite;
-    filter: brightness(1.2);
+.title-base-text {
+    position: relative;
+    z-index: 1;
+    display: inline-block;
+    transition: opacity 0.16s ease;
 }
+
+.title:hover .title-base-text {
+    opacity: 0;
+}
+
+.title:hover {
+    text-shadow: none;
+}
+
+.title-crayon-text {
+    position: absolute;
+    left: 50%;
+    top: -1px;
+    z-index: 2;
+    width: max-content;
+    pointer-events: none;
+    white-space: nowrap;
+    color: var(--upload-title-crayon-deep, #1D2129);
+    opacity: 0;
+    -webkit-text-stroke: 0.35px var(--upload-title-crayon-edge);
+    text-shadow:
+        -1.2px 0.4px 0 var(--upload-title-crayon-burr),
+        0.9px -0.7px 0 rgba(255, 255, 255, 0.24),
+        1.5px 0.5px 0 var(--upload-title-crayon-dust),
+        -1.7px -0.6px 0 var(--upload-title-crayon-dust);
+    transform: translateX(-50%) rotate(-0.8deg);
+    transform-origin: left 68%;
+    clip-path: inset(-10px 100% -24px -10px);
+    filter: saturate(1.08) contrast(1.06);
+}
+
+.title:hover .title-crayon-text {
+    animation:
+        crayonWrite 0.82s steps(18, end) forwards,
+        crayonScratch 0.16s steps(2, end) 0.82s 3;
+}
+
+
 
 /* 漂浮动画 */
-@keyframes float {
-    0%, 100% {
-        transform: translateY(0);
-    }
-    50% {
-        transform: translateY(-5px);
+@media (prefers-reduced-motion: reduce) {
+    .title {
+        animation: none;
+        will-change: auto;
     }
 }
 
-/* 标题流光动画 */
-@keyframes titleShimmer {
+@keyframes float {
+    0%, 100% {
+        transform: translate3d(0, 0, 0);
+    }
+    50% {
+        transform: translate3d(0, -5px, 0);
+    }
+}
+
+@keyframes crayonWrite {
     0% {
-        background-position: 200% center;
+        opacity: 0;
+        clip-path: inset(-10px 100% -24px -10px);
+    }
+    12% {
+        opacity: 0.92;
+    }
+    32% {
+        clip-path: inset(-10px 68% -24px -10px);
+    }
+    47% {
+        clip-path: inset(-10px 52% -24px -10px);
+    }
+    63% {
+        clip-path: inset(-10px 34% -24px -10px);
+    }
+    78% {
+        clip-path: inset(-10px 18% -24px -10px);
     }
     100% {
-        background-position: -200% center;
+        opacity: 0.92;
+        clip-path: inset(-10px -10px -24px -10px);
+    }
+}
+
+@keyframes crayonScratch {
+    0%, 100% {
+        transform: translateX(-50%) rotate(-0.8deg);
+    }
+    50% {
+        transform: translateX(calc(-50% + 1px)) rotate(-0.45deg);
     }
 }
 
 @media (max-width: 768px) {
     .title {
-        font-size: 1.8rem;
-        letter-spacing: 1px;
+        font-size: 1.4rem;
+        letter-spacing: 0.75px;
     }
     .title:hover {
-        transform: scale(1.05) translateY(-2px);
+        transform: scale(1.05);
     }
 }
 
@@ -1087,12 +1393,48 @@ export default {
     justify-content: center;
     align-items: center;
     min-height: 94vh;
-    background-color: var(--admin-container-bg-color);
+    background-color: transparent;
 }
 .upload {
     margin-bottom: 5px;
     position: relative;
     top: -3vh;
+}
+
+@media (max-width: 768px) {
+    .header {
+        padding: 5px 15px 2px;
+        top: -2.5vh;
+    }
+    .title {
+        margin: 0.4em 0;
+        padding-bottom: 0.45em;
+        line-height: 1.2;
+    }
+    .upload {
+        top: -3.8vh;
+    }
+}
+
+/* 可用高度较小的桌面视口：减少标题占用和上传区上方留白。 */
+@media (min-width: 769px) and (max-height: 1050px) {
+    .header {
+        padding: 8px 15px;
+        margin-top: 3vh;
+        top: -2vh;
+    }
+
+    .title {
+        margin: 0.45em 0;
+        padding-bottom: 0.45em;
+        font-size: 1.875rem;
+        line-height: 1.2;
+        letter-spacing: 2px;
+    }
+
+    .upload {
+        top: -2.5vh;
+    }
 }
 
 .footer {

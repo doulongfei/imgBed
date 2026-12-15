@@ -6,7 +6,11 @@ export default createStore({
   state: {
     userConfig: null,
     bingWallPapers: [],
-    credentials: null,
+    // 会话状态标记（不存储密码，实际认证通过 HttpOnly Cookie）
+    adminLoggedIn: false,
+    adminAccessStarted: false,
+    adminAuthWarningVisible: false,
+    userLoggedIn: false,
     uploadMethod: 'default',
     uploadCopyUrlForm: '',
     compressConfig: {
@@ -20,6 +24,7 @@ export default createStore({
     storeChannelName: null, // 指定的渠道名称，null表示从未选择，''表示用户主动清空
     storeAutoRetry: true,
     storeUploadNameType: '',
+    storeExpire: '', // 上次选择的文件有效期选项
     uploadFolder: '',
     customUrlSettings: {
       useCustomUrl: 'false',
@@ -37,7 +42,8 @@ export default createStore({
   getters: {
     userConfig: state => state.userConfig,
     bingWallPapers: state => state.bingWallPapers,
-    credentials: state => state.credentials,
+    adminLoggedIn: state => state.adminLoggedIn,
+    userLoggedIn: state => state.userLoggedIn,
     storeUploadMethod: state => state.uploadMethod,
     uploadCopyUrlForm: state => state.uploadCopyUrlForm,
     compressConfig: state => state.compressConfig,
@@ -46,6 +52,7 @@ export default createStore({
     storeUploadNameType: state => state.storeUploadNameType,
     customUrlSettings: state => state.customUrlSettings,
     storeAutoRetry: state => state.storeAutoRetry,
+    storeExpire: state => state.storeExpire,
     adminUrlSettings: state => state.adminUrlSettings,
     storeUploadFolder: (state) => {
       return state.uploadFolder || localStorage.getItem('uploadFolder') || ''
@@ -61,8 +68,22 @@ export default createStore({
     setBingWallPapers(state, bingWallPapers) {
       state.bingWallPapers = bingWallPapers;
     },
-    setCredentials(state, credentials) {
-      state.credentials = credentials;
+    setAdminLoggedIn(state, loggedIn) {
+      state.adminLoggedIn = loggedIn;
+      if (!loggedIn) {
+        state.adminAccessStarted = false;
+        state.adminAuthWarningVisible = false;
+      }
+    },
+    beginAdminAccess(state, { required, fresh }) {
+      if (!required && (fresh || !state.adminAccessStarted)) state.adminAuthWarningVisible = true;
+      state.adminAccessStarted = true;
+    },
+    dismissAdminAuthWarning(state) {
+      state.adminAuthWarningVisible = false;
+    },
+    setUserLoggedIn(state, loggedIn) {
+      state.userLoggedIn = loggedIn;
     },
     setUploadMethod(state, uploadMethod) {
       state.uploadMethod = uploadMethod;
@@ -88,6 +109,9 @@ export default createStore({
     setStoreAutoRetry(state, storeAutoRetry) {
       state.storeAutoRetry = storeAutoRetry;
     },
+    setStoreExpire(state, storeExpire) {
+      state.storeExpire = storeExpire;
+    },
     setAdminUrlSettings(state, { key, value }) {
       state.adminUrlSettings[key] = value;
     },
@@ -106,8 +130,13 @@ export default createStore({
     }
   },
   actions: {
-    async fetchUserConfig({ commit }) {
+    async fetchUserConfig({ commit }, configReady) {
       try {
+        const earlyConfig = await configReady;
+        if (earlyConfig) {
+          commit('setUserConfig', earlyConfig);
+          return;
+        }
         const response = await axios.get('/api/userConfig');
         commit('setUserConfig', response.data);
       } catch (error) {
@@ -142,5 +171,24 @@ export default createStore({
   },
   modules: {
   },
-  plugins: [createPersistedState()]
+  plugins: [createPersistedState({
+    // 只持久化非敏感数据，不持久化认证状态
+    paths: [
+      'userConfig',
+      'uploadMethod',
+      'uploadCopyUrlForm',
+      'compressConfig',
+      'storeUploadChannel',
+      'storeChannelName',
+      'storeAutoRetry',
+      'storeUploadNameType',
+      'storeExpire',
+      'uploadFolder',
+      'customUrlSettings',
+      'adminUrlSettings',
+      'autoReUpload',
+      'useDarkMode',
+      'cusDarkMode',
+    ]
+  })]
 })

@@ -6,9 +6,10 @@
             :class="{ 'is-loading': loading }"
             @click="handleClick"
         >
+            <span v-if="dirty" class="unsaved-dot" role="img" :aria-label="$t('floatingSave.unsaved')" />
             <font-awesome-icon v-if="loading" icon="spinner" spin />
             <font-awesome-icon v-else icon="save" />
-            <span class="save-text">{{ loading ? '保存中' : '保存' }}</span>
+            <span class="save-text">{{ loading ? $t('floatingSave.saving') : $t('floatingSave.save') }}</span>
         </div>
     </transition>
 </template>
@@ -16,7 +17,12 @@
 <script>
 export default {
     name: 'FloatingSaveButton',
+    emits: ['click'],
     props: {
+        dirty: {
+            type: Boolean,
+            default: false
+        },
         loading: {
             type: Boolean,
             default: false
@@ -28,16 +34,18 @@ export default {
     },
     data() {
         return {
-            visible: false
+            visible: false,
+            visibilityTimer: null
         };
     },
     watch: {
         show: {
             immediate: true,
             handler(val) {
+                clearTimeout(this.visibilityTimer);
                 if (val) {
                     // 延迟显示，等待 Element Plus 加载遮罩淡出动画完成
-                    setTimeout(() => {
+                    this.visibilityTimer = setTimeout(() => {
                         this.visible = true;
                     }, 600);
                 } else {
@@ -45,6 +53,9 @@ export default {
                 }
             }
         }
+    },
+    beforeUnmount() {
+        clearTimeout(this.visibilityTimer);
     },
     methods: {
         handleClick() {
@@ -65,7 +76,7 @@ export default {
     align-items: center;
     gap: 6px;
     padding: 10px 18px;
-    background: var(--floating-btn-bg);
+    background: var(--primary-color);
     color: var(--floating-btn-color);
     border-radius: 50px;
     cursor: pointer;
@@ -78,8 +89,20 @@ export default {
 }
 
 .floating-save-btn:hover {
-    transform: translateY(-2px);
     box-shadow: var(--floating-btn-shadow-hover);
+}
+
+.unsaved-dot {
+    position: absolute;
+    top: -3px;
+    left: -3px;
+    width: 10px;
+    height: 10px;
+    box-sizing: content-box;
+    border: 2px solid var(--el-bg-color);
+    border-radius: 50%;
+    background: var(--el-color-danger);
+    pointer-events: none;
 }
 
 .floating-save-btn:active {
@@ -137,7 +160,11 @@ export default {
     .floating-save-btn {
         right: 12px;
         bottom: 12px;
-        padding: 12px;
+        width: 44px;
+        height: 44px;
+        box-sizing: border-box;
+        justify-content: center;
+        padding: 0;
         border-radius: 50%;
     }
     

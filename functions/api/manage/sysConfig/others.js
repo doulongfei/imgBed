@@ -1,4 +1,5 @@
 import { getDatabase } from '../../../utils/databaseAdapter.js';
+import { createApiToken, deleteApiToken } from '../apiTokens.js';
 
 export async function onRequest(context) {
     // 其他设置相关，GET方法读取设置，POST方法保存设置
@@ -29,8 +30,41 @@ export async function onRequest(context) {
         const body = await request.json()
         const settings = body
 
+        const oldSettings = await getOthersConfig(db, env);
+
+        delete settings.fileExpiry;
+
+        // WebDAV internal token 管理
+        const webDAV = settings.webDAV || {};
+        const wasEnabled = oldSettings.webDAV?.enabled;
+        const isEnabled = webDAV.enabled;
+
+        if (isEnabled && !webDAV.internalToken) {
+            // 启用 WebDAV 且没有 token，创建一个 internal 类型的 API Token
+            const tokenResult = await createApiToken(
+                db,
+                'WebDAV Internal Token',
+                ['list', 'upload', 'delete'],
+                'system',
+                null,   // 不过期
+                false,  // 不自动删除
+                'internal'
+            );
+            settings.webDAV.internalToken = tokenResult.token;
+            settings.webDAV.internalTokenId = tokenResult.id;
+        } else if (!isEnabled && oldSettings.webDAV?.internalTokenId) {
+            // 禁用 WebDAV，删除 internal token
+            await deleteApiToken(db, oldSettings.webDAV.internalTokenId);
+            settings.webDAV.internalToken = '';
+            settings.webDAV.internalTokenId = '';
+        }
+
         // 写入数据库
-        await db.put('manage@sysConfig@others', JSON.stringify(settings))
+        // Keep legacy naming settings server-side until a verified migration is complete.
+        delete settings.aiNaming;
+        const previous = JSON.parse(await db.get('manage@sysConfig@others') || '{}');
+        const stored = previous.aiNaming ? { ...settings, aiNaming: previous.aiNaming } : settings;
+        await db.put('manage@sysConfig@others', JSON.stringify(stored))
 
         return new Response(JSON.stringify(settings), {
             headers: {
@@ -79,6 +113,8 @@ export async function getOthersConfig(db, env) {
         password: kvWebDAV.password || '',
         uploadChannel: kvWebDAV.uploadChannel || '',
         channelName: kvWebDAV.channelName || '',
+        internalToken: kvWebDAV.internalToken || '',
+        internalTokenId: kvWebDAV.internalTokenId || '',
         fixed: false,
     }
 
@@ -87,21 +123,6 @@ export async function getOthersConfig(db, env) {
     settings.publicBrowse = {
         enabled: kvPublicBrowse.enabled ?? false,
         allowedDir: kvPublicBrowse.allowedDir || '',
-        fixed: false,
-    }
-
-    // AI 智能命名
-    const kvAINaming = settingsKV.aiNaming || {}
-    settings.aiNaming = {
-        enabled: kvAINaming.enabled ?? (env.AI_NAMING_ENABLED === 'true'),
-        apiUrl: kvAINaming.apiUrl || env.AI_NAMING_API_URL || '',
-        apiKey: kvAINaming.apiKey || env.AI_NAMING_API_KEY || '',
-        model: kvAINaming.model || env.AI_NAMING_MODEL || 'gpt-4o',
-        prompt: kvAINaming.prompt || env.AI_NAMING_PROMPT ||
-            'Please give this image a concise, descriptive filename (without extension, max 30 characters, use hyphens instead of spaces). Only return the filename, nothing else.',
-        timeout: kvAINaming.timeout || parseInt(env.AI_NAMING_TIMEOUT) || 10000,
-        maxRetries: kvAINaming.maxRetries || parseInt(env.AI_NAMING_MAX_RETRIES) || 2,
-        fallbackNameType: kvAINaming.fallbackNameType || env.AI_NAMING_FALLBACK || 'default',
         fixed: false,
     }
 

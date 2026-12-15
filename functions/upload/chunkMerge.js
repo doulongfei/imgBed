@@ -1,8 +1,12 @@
+import { createS3Client } from '../utils/storage/s3Client.js';
 /* ========== 分块合并处理 ========== */
-import { createResponse, getUploadIp, getIPAddress, selectConsistentChannel, buildUniqueFileId, endUpload, sanitizeUploadFolder } from './uploadTools';
+import { createResponse, createUploadResponse, checkUploadFormat, getUploadIp, getIPAddress, selectConsistentChannel, buildUniqueFileId, endUpload, sanitizeUploadFolder } from './uploadTools';
 import { retryFailedChunks, cleanupFailedMultipartUploads, checkChunkUploadStatuses, cleanupChunkData, cleanupUploadSession } from './chunkUpload';
-import { S3Client, CompleteMultipartUploadCommand } from "@aws-sdk/client-s3";
+import { CompleteMultipartUploadCommand } from "@aws-sdk/client-s3";
 import { getDatabase } from '../utils/databaseAdapter.js';
+import { fetchPageConfig } from '../utils/sysConfig.js';
+import { resolveFileType } from '../utils/mimeTypes.js';
+import { resolveUploadExpiry } from '../utils/fileExpiryService.js';
 
 // 处理分块合并
 export async function handleChunkMerge(context) {
@@ -32,12 +36,17 @@ export async function handleChunkMerge(context) {
         }
 
         const sessionInfo = JSON.parse(sessionData);
+        // 未重复发送类型时沿用会话中的明确类型，再对通用值按文件名兜底。
+        originalFileType = resolveFileType(originalFileName, originalFileType || sessionInfo.originalFileType);
 
         // 验证会话信息
         if (sessionInfo.originalFileName !== originalFileName ||
             sessionInfo.totalChunks !== totalChunks) {
             return createResponse('Error: Session parameters mismatch', { status: 400 });
         }
+
+        const formatError = checkUploadFormat(sessionInfo.originalFileName, context.uploadConfig);
+        if (formatError) return formatError;
 
         // 检查会话是否过期
         if (Date.now() > sessionInfo.expiresAt) {
@@ -46,10 +55,20 @@ export async function handleChunkMerge(context) {
 
         // 使用会话中的上传渠道，或者从URL参数获取
         uploadChannel = url.searchParams.get('uploadChannel') || sessionInfo.uploadChannel || 'telegram';
+        if (uploadChannel === 'webdav') {
+            return createResponse('Error: WebDAV channel does not support chunked uploads. Please use non-chunked upload within your Cloudflare request body limit.', { status: 400 });
+        }
 
         // 获取指定的渠道名称（优先URL参数，其次会话信息）
         const channelName = url.searchParams.get('channelName') || sessionInfo.channelName || '';
         context.specifiedChannelName = channelName;
+
+        // 文件有效期由后端按设置决定（合并请求需携带与初始化时相同的 expire 参数）
+        const expiry = await resolveUploadExpiry(context);
+        if (expiry.error) {
+            return createResponse(expiry.error, { status: 400 });
+        }
+        context.fileExpiresAt = expiry.expiresAt;
 
         // 检查分块上传状态
         const chunkStatuses = await checkChunkUploadStatuses(env, uploadId, totalChunks);
@@ -109,10 +128,22 @@ async function startMerge(context, uploadId, totalChunks, originalFileName, orig
             // 清理上传会话
             await cleanupUploadSession(env, uploadId);
 
-            return createResponse(JSON.stringify(result.result), {
-                status: 200,
-                headers: { 'Content-Type': 'application/json' }
-            });
+            // 构建公开访问链接（使用 urlPrefix 配置）
+            if (result.result && result.result.length > 0) {
+                const src = result.result[0].src;
+                const fileName = src.startsWith('/file/') ? src.slice(6) : src.split('/file/').pop();
+                const pageConfig = await fetchPageConfig(env);
+                const urlPrefixConfig = pageConfig.config?.find(c => c.id === 'urlPrefix');
+                const urlPrefix = urlPrefixConfig?.value || '';
+                if (urlPrefix) {
+                    result.result[0].publicUrl = `${urlPrefix.replace(/\/+$/, '')}/${fileName}`;
+                }
+                if (context.fileExpiresAt) {
+                    result.result[0].expiresAt = context.fileExpiresAt;
+                }
+            }
+
+            return createUploadResponse(context, result.result);
         } else {
             throw new Error(result.error || 'Merge failed');
         }
@@ -149,13 +180,16 @@ async function handleChannelBasedMerge(context, uploadId, totalChunks, originalF
             FileType: originalFileType,
             FileSize: '0', // 会在最终合并后更新
             UploadIP: uploadIp,
-            UploadAddress: await getIPAddress(uploadIp),
+            UploadAddress: await getIPAddress(env, uploadIp, context.securityConfig),
             ListType: "None",
             TimeStamp: Date.now(),
             Label: "None",
             Directory: normalizedFolder === '' ? '' : normalizedFolder + '/',
             Tags: []
         };
+        if (context.fileExpiresAt) {
+            metadata.ExpiresAt = context.fileExpiresAt;
+        }
 
         // 收集所有已上传的分块信息
         const chunkStatuses = await checkChunkUploadStatuses(env, uploadId, totalChunks);
@@ -326,14 +360,9 @@ async function mergeS3ChunksInfo(context, uploadId, completedChunks, metadata) {
 
         console.log(`Merging S3 chunks for uploadId: ${uploadId}, selected channel: ${s3Channel.name || 'default'}`);
 
-        const { endpoint, pathStyle, accessKeyId, secretAccessKey, bucketName, region } = s3Channel;
+        const { bucketName } = s3Channel;
 
-        const s3Client = new S3Client({
-            region: region || "auto",
-            endpoint,
-            credentials: { accessKeyId, secretAccessKey },
-            forcePathStyle: pathStyle
-        });
+        const s3Client = createS3Client(s3Channel);
 
         const multipartKey = `multipart_${uploadId}`;
 
@@ -374,19 +403,6 @@ async function mergeS3ChunksInfo(context, uploadId, completedChunks, metadata) {
         metadata.ChannelName = s3Channel.name;
         metadata.FileSize = (totalSize / 1024 / 1024).toFixed(2);
         metadata.FileSizeBytes = totalSize;
-
-        const s3ServerDomain = endpoint.replace(/https?:\/\//, "");
-        if (pathStyle) {
-            metadata.S3Location = `https://${s3ServerDomain}/${bucketName}/${finalFileId}`;
-        } else {
-            metadata.S3Location = `https://${bucketName}.${s3ServerDomain}/${finalFileId}`;
-        }
-        metadata.S3Endpoint = endpoint;
-        metadata.S3PathStyle = pathStyle;
-        metadata.S3AccessKeyId = accessKeyId;
-        metadata.S3SecretAccessKey = secretAccessKey;
-        metadata.S3Region = region || "auto";
-        metadata.S3BucketName = bucketName;
         metadata.S3FileKey = finalFileId;
 
         // 清理multipart info
@@ -437,9 +453,6 @@ async function mergeTelegramChunksInfo(context, uploadId, completedChunks, metad
 
         console.log(`Merging Telegram chunks for uploadId: ${uploadId}, selected channel: ${tgChannel.name || 'default'}`);
 
-        const tgBotToken = tgChannel.botToken;
-        const tgChatId = tgChannel.chatId;
-
         // 按顺序排列分块
         const sortedChunks = completedChunks.sort((a, b) => a.index - b.index);
 
@@ -460,12 +473,6 @@ async function mergeTelegramChunksInfo(context, uploadId, completedChunks, metad
         // 更新metadata
         metadata.Channel = "TelegramNew";
         metadata.ChannelName = tgChannel.name;
-        metadata.TgChatId = tgChatId;
-        metadata.TgBotToken = tgBotToken;
-        // 保存代理域名配置（如果有）
-        if (tgChannel.proxyUrl) {
-            metadata.TgProxyUrl = tgChannel.proxyUrl;
-        }
         metadata.IsChunked = true;
         metadata.TotalChunks = completedChunks.length;
         metadata.FileSize = (totalSize / 1024 / 1024).toFixed(2);
@@ -519,9 +526,6 @@ async function mergeDiscordChunksInfo(context, uploadId, completedChunks, metada
 
         console.log(`Merging Discord chunks for uploadId: ${uploadId}, selected channel: ${discordChannel.name || 'default'}`);
 
-        const botToken = discordChannel.botToken;
-        const channelId = discordChannel.channelId;
-
         // 按顺序排列分块
         const sortedChunks = completedChunks.sort((a, b) => a.index - b.index);
 
@@ -543,9 +547,6 @@ async function mergeDiscordChunksInfo(context, uploadId, completedChunks, metada
         // 更新metadata
         metadata.Channel = "Discord";
         metadata.ChannelName = discordChannel.name;
-        metadata.DiscordChannelId = channelId;
-        metadata.DiscordBotToken = botToken;
-        metadata.DiscordProxyUrl = discordChannel.proxyUrl || '';
         metadata.IsChunked = true;
         metadata.TotalChunks = completedChunks.length;
         metadata.FileSize = (totalSize / 1024 / 1024).toFixed(2);

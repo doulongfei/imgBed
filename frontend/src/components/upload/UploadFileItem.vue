@@ -3,31 +3,52 @@
         <a :href="file.url" target="_blank" class="upload-list-item-preview">
             <!-- 视频 -->
             <video
-                v-if="isVideo(file.name)"
-                style="width: 10vw; border-radius: 12px;"
+                v-if="isVideo(file)"
+                :src="file.url"
                 autoplay
                 muted
                 playsinline
                 loop
             >
-                <source :src="file.url" type="video/mp4" />
                 Your browser does not support the video tag.
             </video>
             <!-- 图片 -->
             <img
-                v-else-if="isImage(file.name)"
-                style="width: 10vw; border-radius: 12px;"
+                v-else-if="isImage(file)"
                 :src="file.url"
                 @error="$emit('preview-error', file)"
             />
             <!-- 其他文件 -->
-            <div v-else style="width: 10vw; border-radius: 12px;">
+            <div v-else class="upload-list-item-placeholder">
                 <font-awesome-icon icon="file" class="file-icon"></font-awesome-icon>
             </div>
         </a>
         <div class="upload-list-item-content">
-            <div class="upload-list-item-name-wrapper">
-                <el-text class="upload-list-item-name" truncated>{{ truncateFilename(file.name) }}</el-text>
+            <div
+                class="upload-list-item-name-wrapper"
+                tabindex="0"
+                :aria-label="$t('uploadForm.fileInformation')"
+                @wheel="scrollHorizontally"
+            >
+                <div class="upload-list-item-heading-track">
+                    <span class="upload-list-item-name" :title="file.name" tabindex="0" @wheel="scrollHorizontally">{{ file.name }}</span>
+                    <span class="upload-file-badge upload-file-badge-mime" :class="{ 'upload-file-badge-converted': isWebpConverted }" :title="mimeTitle">
+                        <el-icon v-if="isWebpConverted" :aria-label="$t('uploadForm.webpConversionSuccess')"><CircleCheck /></el-icon>
+                        <span class="upload-file-mime-text" :title="mimeTitle" tabindex="0" @wheel="scrollHorizontally">{{ mimeType }}</span>
+                    </span>
+                    <span
+                        v-if="formattedSize"
+                        class="upload-file-badge upload-file-badge-size"
+                        :class="{ 'upload-file-badge-compressed': savedPercent !== null }"
+                        :title="savedPercent !== null ? compressionTitle : $t('uploadForm.fileSizeLabel', { size: formattedSize })"
+                    >
+                        {{ formattedSize }}
+                        <span v-if="compressionLabel" class="upload-file-size-reduction">
+                            <font-awesome-icon icon="arrow-down" aria-hidden="true" />
+                            {{ compressionLabel }}
+                        </span>
+                    </span>
+                </div>
             </div>
             <div class="upload-list-item-url" v-if="file.status==='done'">
                 <div class="upload-list-item-url-row">
@@ -63,58 +84,75 @@
 </template>
 
 <script>
-import { Link, Delete } from '@element-plus/icons-vue'
-
-const IMAGE_EXTENSIONS = [
-    'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg', 'tiff', 'ico', 'avif', 'heic',
-    'jfif', 'pjpeg', 'pjp', 'raw', 'cr2', 'nef', 'dng', 'eps', 'ai', 'emf', 'wmf'
-]
-const VIDEO_EXTENSIONS = ['mp4', 'webm', 'ogg', 'mkv']
+import { Link, Delete, CircleCheck } from '@element-plus/icons-vue'
+import { getFileMimeType, isImageFile, isVideoFile, normalizeMimeType } from '@/utils/mimeTypes'
 
 export default {
     name: 'UploadFileItem',
-    components: { Link, Delete },
+    components: { Link, Delete, CircleCheck },
     props: {
         file: { type: Object, required: true }
     },
     emits: ['copy', 'remove', 'preview-error'],
     computed: {
+        mimeType() {
+            return normalizeMimeType(getFileMimeType(this.file))
+        },
+        isWebpConverted() {
+            return this.file.convertedToWebp === true && this.mimeType === 'image/webp'
+        },
+        mimeTitle() {
+            return this.isWebpConverted ? `${this.mimeType} · ${this.$t('uploadForm.webpConversionSuccess')}` : this.mimeType
+        },
+        formattedSize() {
+            return this.formatSize(this.file.size)
+        },
+        savedPercent() {
+            const { size, originalSize } = this.file
+            if (!Number.isFinite(size) || !Number.isFinite(originalSize) || size < 0 || originalSize <= 0 || size >= originalSize) return null
+            const percent = (1 - size / originalSize) * 100
+            return percent < 0.1 ? '<0.1' : String(Math.round(percent * 10) / 10)
+        },
+        compressionLabel() {
+            return this.savedPercent === null ? '' : `${this.savedPercent}%`
+        },
+        compressionTitle() {
+            return this.$t('uploadForm.localSizeReduction', {
+                before: this.formatSize(this.file.originalSize),
+                after: this.formattedSize,
+                percent: this.savedPercent,
+            })
+        },
         urlSize() {
             return window.innerWidth < 768 ? 'small' : 'default'
         }
     },
     methods: {
-        isImage(fileName) {
-            const ext = fileName.split('.').pop().toLowerCase()
-            return IMAGE_EXTENSIONS.includes(ext)
+        isImage: isImageFile,
+        isVideo: isVideoFile,
+        formatSize(bytes) {
+            if (!Number.isFinite(bytes) || bytes < 0) return ''
+            if (bytes === 0) return '0 B'
+            const units = ['B', 'KB', 'MB', 'GB', 'TB']
+            const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
+            return `${Number((bytes / (1024 ** index)).toFixed(index === 0 ? 0 : 2))} ${units[index]}`
         },
-        isVideo(fileName) {
-            const ext = fileName.split('.').pop().toLowerCase()
-            return VIDEO_EXTENSIONS.includes(ext)
-        },
-        truncateFilename(filename, maxLength = 20) {
-            if (!filename || filename.length <= maxLength) return filename
-            const lastDotIndex = filename.lastIndexOf('.')
-            let name, ext
-            if (lastDotIndex > 0) {
-                name = filename.substring(0, lastDotIndex)
-                ext = filename.substring(lastDotIndex)
-            } else {
-                name = filename
-                ext = ''
-            }
-            const keepEnd = ext.length + 4
-            const keepStart = maxLength - keepEnd - 3
-            if (keepStart <= 0) return filename.substring(0, maxLength - 3) + '...'
-            return name.substring(0, keepStart) + '...' + name.slice(-4) + ext
+        scrollHorizontally(event) {
+            const element = event.currentTarget
+            if (element.scrollWidth <= element.clientWidth || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
+            const next = Math.max(0, Math.min(element.scrollLeft + event.deltaY, element.scrollWidth - element.clientWidth))
+            if (next === element.scrollLeft) return
+            event.preventDefault()
+            event.stopPropagation()
+            element.scrollLeft = next
         },
         selectAllText(event) {
             navigator.clipboard.writeText(event.target.value)
                 .then(() => {
-                    this.$message({ type: 'success', message: '复制成功' })
+                    this.$message({ type: 'success', message: this.$t('uploadForm.copySuccess') })
                 })
                 .catch(() => {
-                    this.$message({ type: 'error', message: '复制失败' })
+                    this.$message({ type: 'error', message: this.$t('uploadForm.copyFailed') })
                 })
         }
     }
@@ -126,38 +164,72 @@ export default {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
     margin: 8px 10px;
-    border: 1px solid var(--upload-list-item-border-color, rgba(64, 158, 255, 0.1));
+    border: 1px solid var(--upload-list-item-border-color, rgba(37, 99, 235, 0.1));
     padding: 10px 12px;
     border-radius: 16px;
-    background: var(--upload-list-item-bg, linear-gradient(135deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.7) 100%));
-    backdrop-filter: blur(10px);
-    box-shadow: 0 2px 8px var(--upload-list-item-shadow, rgba(0, 0, 0, 0.04));
+    background-color: var(--glass-bg) !important;
+    backdrop-filter: blur(20px) saturate(1.4);
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+    box-shadow: none;
     transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
+.upload-list-item-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 clamp(48px, 8vw, 112px);
+    aspect-ratio: 1;
+    min-width: 0;
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--el-fill-color-light);
+}
+.upload-list-item-preview > img,
+.upload-list-item-preview > video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.upload-list-item-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+}
 .upload-list-item:hover {
-    border-color: var(--upload-list-item-hover-border, rgba(64, 158, 255, 0.25));
-    box-shadow: 0 4px 16px var(--upload-list-item-hover-shadow, rgba(64, 158, 255, 0.12));
-    transform: translateY(-2px);
+    border-color: var(--upload-list-item-hover-border, rgba(37, 99, 235, 0.25));
+    box-shadow: none;
 }
 .upload-list-item-content {
     display: flex;
     flex-direction: column;
-    margin-left: 10px;
+    flex: 1;
+    min-width: 0;
 }
 .upload-list-item-action {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 6px;
+    flex: 0 0 auto;
 }
 .upload-list-item-url-row {
     display: flex;
     flex-direction: row;
     align-items: center;
-    width: 38vw;
+    width: 100%;
+    min-width: 0;
     gap: 8px;
     margin-bottom: 6px;
+}
+.upload-list-item-url-row > :deep(.el-input) {
+    flex: 1;
+    min-width: 0;
 }
 .upload-list-item-url-row:last-child {
     margin-bottom: 0;
@@ -173,41 +245,131 @@ export default {
 
 /* Name Wrapper */
 .upload-list-item-name-wrapper {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 8px 16px;
-    background: var(--file-name-bg, linear-gradient(135deg, rgba(64, 158, 255, 0.08) 0%, rgba(64, 158, 255, 0.03) 100%));
+    padding: 6px 8px;
+    background: var(--file-name-bg, rgba(37, 99, 235, 0.05));
     border-radius: 10px;
     margin-bottom: 8px;
-    border: 1px solid var(--file-name-border, rgba(64, 158, 255, 0.12));
-    backdrop-filter: blur(4px);
+    border: 1px solid var(--file-name-border, rgba(37, 99, 235, 0.12));
     transition: all 0.3s ease;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: var(--el-border-color) transparent;
+    -webkit-overflow-scrolling: touch;
+}
+.upload-list-item-heading-track {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: max-content;
+    min-width: 100%;
+    min-height: 24px;
+}
+.upload-file-badge {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 7px;
+    border: 1px solid var(--el-border-color-lighter);
+    border-radius: 6px;
+    background: var(--el-fill-color-light);
+    color: var(--el-text-color-secondary);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    box-sizing: border-box;
+}
+.upload-file-mime-text {
+    display: block;
+    max-width: 26ch;
+    overflow-x: auto;
+    overflow-y: hidden;
+    line-height: 18px;
+    scrollbar-width: none;
+}
+.upload-file-badge-size {
+    font-variant-numeric: tabular-nums;
+}
+.upload-file-size-reduction {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding-left: 5px;
+    border-left: 1px solid var(--el-color-success-light-7);
+}
+.upload-file-size-reduction > .svg-inline--fa {
+    font-size: 0.8em;
+}
+.upload-file-badge-converted {
+    color: #2563eb;
+    background: var(--el-color-primary-light-9);
+    border-color: var(--el-color-primary-light-7);
+}
+html.dark .upload-file-badge-converted {
+    color: #a5b4fc;
+}
+.upload-file-badge-compressed {
+    color: #3f7d24;
+    background: var(--el-color-success-light-9);
+    border-color: var(--el-color-success-light-7);
+}
+html.dark .upload-file-badge-compressed {
+    color: var(--el-color-success);
+}
+.upload-list-item-name-wrapper:focus-visible,
+.upload-list-item-name:focus-visible,
+.upload-file-mime-text:focus-visible {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: -2px;
+}
+.upload-list-item-name-wrapper::-webkit-scrollbar {
+    height: 3px;
+}
+.upload-list-item-name-wrapper::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: var(--el-border-color);
+}
+.upload-list-item-name::-webkit-scrollbar,
+.upload-file-mime-text::-webkit-scrollbar {
+    display: none;
 }
 .upload-list-item-name-wrapper:hover {
-    background: var(--file-name-hover-bg, linear-gradient(135deg, rgba(64, 158, 255, 0.12) 0%, rgba(64, 158, 255, 0.06) 100%));
-    border-color: var(--file-name-hover-border, rgba(64, 158, 255, 0.2));
+    background: var(--file-name-hover-bg, rgba(37, 99, 235, 0.09));
+    border-color: var(--file-name-hover-border, rgba(37, 99, 235, 0.2));
 }
 .upload-list-item-name {
+    flex: 0 0 auto;
     font-size: 14px;
     font-weight: 600;
-    max-width: 28vw;
+    max-width: clamp(84px, 16vw, 300px);
     color: var(--el-text-color-primary);
     letter-spacing: 0.3px;
-    text-align: center;
+    text-align: left;
+    white-space: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    line-height: 24px;
 }
 
 /* Progress Bar */
 .upload-list-item-progress {
     margin-top: 8px;
-    width: 28vw;
+    width: 100%;
+    box-sizing: border-box;
     padding: 4px 8px;
-    background: var(--progress-wrapper-bg, linear-gradient(135deg, rgba(64, 158, 255, 0.05) 0%, rgba(64, 158, 255, 0.02) 100%));
+    background: var(--progress-wrapper-bg, rgba(37, 99, 235, 0.04));
     border-radius: 12px;
-    border: 1px solid var(--progress-wrapper-border, rgba(64, 158, 255, 0.1));
+    border: 1px solid var(--progress-wrapper-border, rgba(37, 99, 235, 0.1));
 }
 .upload-list-item-progress :deep(.el-progress) {
-    --el-color-primary: #409eff;
+    --el-color-primary: var(--primary-color);
 }
 .upload-list-item-progress :deep(.el-progress-bar) {
     padding-right: 0;
@@ -216,14 +378,14 @@ export default {
 .upload-list-item-progress :deep(.el-progress-bar__outer) {
     height: 10px !important;
     border-radius: 8px;
-    background: var(--progress-outer-bg, linear-gradient(135deg, rgba(0, 0, 0, 0.06) 0%, rgba(0, 0, 0, 0.03) 100%));
-    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.08);
+    background: var(--progress-outer-bg, rgba(0, 0, 0, 0.045));
+    box-shadow: none;
     overflow: hidden;
 }
 .upload-list-item-progress :deep(.el-progress-bar__inner) {
     border-radius: 8px;
-    background: linear-gradient(90deg, #409eff 0%, #66b1ff 50%, #409eff 100%) !important;
-    box-shadow: 0 0 12px rgba(64, 158, 255, 0.5), 0 0 4px rgba(64, 158, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    background: var(--primary-color) !important;
+    box-shadow: none;
     position: relative;
     overflow: hidden;
     transition: width 0.3s ease;
@@ -232,7 +394,7 @@ export default {
     content: '';
     position: absolute;
     top: 0; left: 0; right: 0; bottom: 0;
-    background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.2) 50%, transparent 100%);
+    background: rgba(255, 255, 255, 0.12);
     pointer-events: none;
 }
 .upload-list-item-progress :deep(.el-progress-bar__inner::before) {
@@ -242,24 +404,25 @@ export default {
     background: repeating-linear-gradient(45deg, transparent, transparent 8px, rgba(255, 255, 255, 0.15) 8px, rgba(255, 255, 255, 0.15) 16px);
     animation: progressStripes 1s linear infinite;
 }
-.upload-list-item-progress :deep(.el-progress--success .el-progress-bar__inner) {
-    background: linear-gradient(90deg, #67c23a 0%, #85ce61 25%, #95d475 50%, #85ce61 75%, #67c23a 100%) !important;
+.upload-list-item-progress :deep(.el-progress.is-success .el-progress-bar__inner) {
+    background: #16A34A !important;
     background-size: 200% 100%;
-    box-shadow: 0 0 12px rgba(103, 194, 58, 0.5), 0 0 4px rgba(103, 194, 58, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    box-shadow: none;
     animation: none;
 }
-.upload-list-item-progress :deep(.el-progress--success .el-progress-bar__inner::before),
-.upload-list-item-progress :deep(.el-progress--success .el-progress-bar__inner::after) {
+.upload-list-item-progress :deep(.el-progress.is-success .el-progress-bar__inner::before),
+.upload-list-item-progress :deep(.el-progress.is-success .el-progress-bar__inner::after) {
     animation: none;
     background: none;
 }
-.upload-list-item-progress :deep(.el-progress--exception .el-progress-bar__inner) {
-    background: linear-gradient(90deg, #f56c6c 0%, #f78989 25%, #f9a7a7 50%, #f78989 75%, #f56c6c 100%) !important;
+.upload-list-item-progress :deep(.el-progress.is-exception .el-progress-bar__inner) {
+    background: #DC2626 !important;
     background-size: 200% 100%;
-    box-shadow: 0 0 12px rgba(245, 108, 108, 0.5), 0 0 4px rgba(245, 108, 108, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.3);
-    animation: progressPulse 1s ease-in-out infinite;
+    box-shadow: none;
+    animation: none;
 }
-.upload-list-item-progress :deep(.el-progress--exception .el-progress-bar__inner::before) {
+.upload-list-item-progress :deep(.el-progress.is-exception .el-progress-bar__inner::before),
+.upload-list-item-progress :deep(.el-progress.is-exception .el-progress-bar__inner::after) {
     animation: none;
     background: none;
 }
@@ -267,21 +430,13 @@ export default {
     0% { transform: translateX(0); }
     100% { transform: translateX(22.627px); }
 }
-@keyframes progressPulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.7; }
-}
-
 /* URL Input Styles */
 .upload-list-item-url :deep(.el-input) {
     transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.upload-list-item-url :deep(.el-input:hover) {
-    transform: translateY(-1px);
-}
 .upload-list-item-url :deep(.el-input__wrapper) {
     border-radius: 10px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    box-shadow: none;
     transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     background: var(--el-fill-color-blank);
     border: 1px solid var(--el-border-color-lighter);
@@ -293,18 +448,18 @@ export default {
     border-radius: 0 9px 9px 0 !important;
 }
 .upload-list-item-url :deep(.el-input__wrapper:hover) {
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    box-shadow: none;
     border-color: var(--el-color-primary-light-5);
 }
 .upload-list-item-url :deep(.el-input__wrapper.is-focus) {
-    box-shadow: 0 0 0 2px var(--el-color-primary-light-8), 0 4px 12px rgba(0, 0, 0, 0.15);
+    box-shadow: none;
     border-color: var(--el-color-primary);
 }
 .upload-list-item-url :deep(.el-input__wrapper.is-focus::before) {
     content: '';
     position: absolute;
     top: 0; left: -100%; width: 100%; height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(64, 158, 255, 0.08), transparent);
+    background: linear-gradient(90deg, transparent, rgba(37, 99, 235, 0.08), transparent);
     animation: shimmer 2s infinite;
     z-index: 0;
 }
@@ -324,6 +479,9 @@ export default {
 }
 .upload-list-item-url :deep(.el-input__inner::selection) {
     background-color: var(--el-color-primary-light-7);
+}
+html.dark .upload-list-item-url :deep(.el-input-group__prepend) {
+    color: var(--primary-color-accent);
 }
 .upload-list-item-url :deep(.el-input-group__prepend) {
     background: var(--el-color-primary-light-9);
@@ -378,94 +536,112 @@ export default {
     width: 30px;
     height: 30px;
     border: none;
-    border-radius: 12px;
+    border-radius: 10px;
+    background: var(--upload-action-btn-bg);
+    color: var(--upload-action-btn-color);
+    box-shadow: var(--upload-action-btn-shadow);
     cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: background-color 0.22s ease, color 0.22s ease, transform 0.22s ease;
     font-size: 16px;
     position: relative;
     overflow: hidden;
     margin: 4px 0;
+    outline: none;
 }
 .modern-file-action-btn::before {
     content: '';
     position: absolute;
-    top: 50%; left: 50%;
-    width: 0; height: 0;
-    background: rgba(255, 255, 255, 0.3);
-    border-radius: 50%;
-    transform: translate(-50%, -50%);
-    transition: width 0.4s ease, height 0.4s ease;
+    inset: 2px;
+    border-radius: 8px;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity 0.22s ease;
 }
-.modern-file-action-btn:active::before {
-    width: 100%;
-    height: 100%;
+.modern-file-action-btn:hover {
+    background: var(--upload-action-btn-hover-bg);
+}
+.modern-file-action-btn:hover::before {
+    opacity: 0.08;
+}
+.modern-file-action-btn:active {
+    transform: scale(0.96);
 }
 .modern-file-action-btn-primary {
-    background: var(--file-action-primary-bg, linear-gradient(145deg, #409eff 0%, #53a8ff 50%, #66b1ff 100%));
-    color: white;
-    box-shadow: 0 3px 10px rgba(64, 158, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-}
-.modern-file-action-btn-primary:hover {
-    transform: translateY(-3px) scale(1.08);
-    box-shadow: 0 6px 20px rgba(64, 158, 255, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-}
-.modern-file-action-btn-primary:active {
-    transform: translateY(-1px) scale(1.02);
+    color: var(--upload-action-copy-color);
 }
 .modern-file-action-btn-danger {
-    background: var(--file-action-danger-bg, linear-gradient(145deg, #f56c6c 0%, #f78989 50%, #f9a7a7 100%));
-    color: white;
-    box-shadow: 0 3px 10px rgba(245, 108, 108, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    color: var(--upload-action-danger-color);
+    background: var(--upload-action-danger-bg);
 }
 .modern-file-action-btn-danger:hover {
-    transform: translateY(-3px) scale(1.08);
-    box-shadow: 0 6px 20px rgba(245, 108, 108, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-}
-.modern-file-action-btn-danger:active {
-    transform: translateY(-1px) scale(1.02);
+    background: var(--upload-action-danger-hover-bg);
 }
 
 /* Mobile */
 @media (max-width: 768px) {
-    .upload-list-item-content {
-        margin-left: 2px;
+    .upload-list-item {
+        margin: 5px 6px;
+        padding: 7px 8px;
+        border-radius: 12px;
+        gap: 8px;
+    }
+    .upload-list-item-preview {
+        flex-basis: 44px;
+        border-radius: 8px;
+    }
+    .upload-list-item-action {
+        gap: 3px;
     }
     .upload-list-item-url-row {
-        width: 42vw;
+        width: 100%;
         flex-direction: column;
-        gap: 6px;
+        gap: 4px;
+        margin-bottom: 4px;
     }
     .upload-list-item-progress {
-        width: 32vw;
-        padding: 3px 6px;
+        width: 100%;
+        margin-top: 5px;
+        padding: 2px 5px;
+        border-radius: 9px;
     }
     .upload-list-item-progress :deep(.el-progress-bar__outer) {
-        height: 8px !important;
+        height: 6px !important;
     }
     .upload-list-item-url :deep(.el-input__wrapper) {
-        border-radius: 8px;
+        border-radius: 7px;
     }
     .upload-list-item-url :deep(.el-input__inner) {
-        font-size: 12px;
+        font-size: 10px;
+        padding-left: 8px;
     }
     .upload-list-item-url :deep(.el-input-group__prepend) {
-        font-size: 11px;
-        padding: 0 8px;
-        border-radius: 8px 0 0 8px;
+        font-size: 9px;
+        padding: 0 6px;
+        border-radius: 7px 0 0 7px;
     }
     .modern-file-action-btn {
-        width: 34px;
-        height: 34px;
-        border-radius: 10px;
-        font-size: 14px;
+        width: 26px;
+        height: 26px;
+        margin: 2px 0;
+        border-radius: 8px;
+        font-size: 12px;
     }
     .upload-list-item-name-wrapper {
-        padding: 4px 10px;
-        border-radius: 8px;
+        padding: 4px 6px;
+        margin-bottom: 5px;
+        border-radius: 7px;
     }
     .upload-list-item-name {
         font-size: 12px;
-        width: 32vw;
+        max-width: clamp(72px, 18vw, 120px);
+    }
+    .upload-file-badge {
+        height: 21px;
+        padding: 0 6px;
+        font-size: 10px;
+    }
+    .upload-file-mime-text {
+        max-width: 20ch;
     }
 }
 </style>

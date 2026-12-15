@@ -12,40 +12,40 @@
                         <template v-if="!isFolder">
                             <div class="bottom-sheet-item" @click="handleAction('detail')">
                                 <font-awesome-icon icon="info-circle" class="bottom-sheet-icon"></font-awesome-icon>
-                                <span>查看详情</span>
+                                <span>{{ $t('mobileAction.viewDetail') }}</span>
                             </div>
                             <div class="bottom-sheet-item" @click="handleAction('copy')">
                                 <font-awesome-icon icon="copy" class="bottom-sheet-icon"></font-awesome-icon>
-                                <span>复制链接</span>
+                                <span>{{ $t('mobileAction.copyLink') }}</span>
                             </div>
                             <div class="bottom-sheet-item" @click="handleAction('download')">
                                 <font-awesome-icon icon="download" class="bottom-sheet-icon"></font-awesome-icon>
-                                <span>下载文件</span>
+                                <span>{{ $t('mobileAction.downloadFile') }}</span>
                             </div>
                             <div class="bottom-sheet-item" @click="handleAction('move')">
                                 <font-awesome-icon icon="file-export" class="bottom-sheet-icon"></font-awesome-icon>
-                                <span>移动文件</span>
+                                <span>{{ $t('mobileAction.moveFile') }}</span>
                             </div>
                             <div class="bottom-sheet-item" @click="handleAction('tag')">
                                 <font-awesome-icon icon="tags" class="bottom-sheet-icon"></font-awesome-icon>
-                                <span>标签管理</span>
+                                <span>{{ $t('mobileAction.tagManagement') }}</span>
                             </div>
                         </template>
                         <!-- 文件夹操作 -->
                         <template v-else>
                             <div class="bottom-sheet-item" @click="handleAction('folderCopy')">
                                 <font-awesome-icon icon="copy" class="bottom-sheet-icon"></font-awesome-icon>
-                                <span>复制链接</span>
+                                <span>{{ $t('mobileAction.copyLink') }}</span>
                             </div>
                             <div class="bottom-sheet-item" @click="handleAction('move')">
                                 <font-awesome-icon icon="file-export" class="bottom-sheet-icon"></font-awesome-icon>
-                                <span>移动文件夹</span>
+                                <span>{{ $t('mobileAction.moveFolder') }}</span>
                             </div>
                         </template>
                         <!-- 删除操作 -->
                         <div class="bottom-sheet-item bottom-sheet-danger" @click="handleAction('delete')">
                             <font-awesome-icon icon="trash-alt" class="bottom-sheet-icon"></font-awesome-icon>
-                            <span>{{ isFolder ? '删除文件夹' : '删除文件' }}</span>
+                            <span>{{ isFolder ? $t('mobileAction.deleteFolder') : $t('mobileAction.deleteFile') }}</span>
                         </div>
                     </div>
                 </div>
@@ -91,19 +91,15 @@ export default {
 .bottom-sheet {
     width: 100%;
     max-width: 100%;
-    background: var(--bottom-sheet-bg, rgba(255, 255, 255, 0.95));
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    background: var(--mobile-action-sheet-bg);
     border-radius: 20px 20px 0 0;
     max-height: 70vh;
     overflow: hidden;
-    box-shadow: 0 -4px 30px rgba(0, 0, 0, 0.15);
-    border-top: 1px solid var(--bottom-sheet-border, rgba(0, 0, 0, 0.05));
+    box-shadow: none;
+    border-top: 1px solid var(--mobile-action-sheet-border);
 }
 html.dark .bottom-sheet {
-    --bottom-sheet-bg: rgba(40, 44, 52, 0.95);
-    --bottom-sheet-border: rgba(255, 255, 255, 0.1);
-    box-shadow: 0 -4px 30px rgba(0, 0, 0, 0.4);
+    box-shadow: none;
 }
 .bottom-sheet-header {
     display: flex;
@@ -129,9 +125,6 @@ html.dark .bottom-sheet {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-html.dark .bottom-sheet-title {
-    color: #f0f0f0;
-}
 .bottom-sheet-content {
     padding: 12px 16px;
     padding-bottom: calc(20px + env(safe-area-inset-bottom));
@@ -147,24 +140,18 @@ html.dark .bottom-sheet-title {
     border-radius: 14px;
     cursor: pointer;
     transition: all 0.2s ease;
-    background: var(--bottom-sheet-item-bg, rgba(0, 0, 0, 0.04));
+    background: var(--mobile-action-sheet-item-bg);
     color: var(--el-text-color-primary);
-}
-html.dark .bottom-sheet-item {
-    --bottom-sheet-item-bg: rgba(255, 255, 255, 0.08);
 }
 .bottom-sheet-item:active {
     transform: scale(0.98);
-    background: var(--bottom-sheet-item-active-bg, rgba(0, 0, 0, 0.08));
-}
-html.dark .bottom-sheet-item:active {
-    --bottom-sheet-item-active-bg: rgba(255, 255, 255, 0.15);
+    background: var(--mobile-action-sheet-item-active-bg);
 }
 .bottom-sheet-icon {
     font-size: 20px;
     width: 28px;
     text-align: center;
-    color: #38bdf8;
+    color: var(--primary-color-accent);
 }
 .bottom-sheet-danger {
     color: var(--el-color-danger);

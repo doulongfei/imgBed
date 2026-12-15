@@ -2,54 +2,66 @@
     <div class="others-settings" v-loading="loading">
         <!-- 一级设置：其他设置 -->
         <div class="first-settings">
-            <h3 class="first-title">远端遥测
-                <el-tooltip content="便于问题查找和定位，建议开启" placement="right">
+            <h3 class="first-title">{{ $t('sysOthers.remoteTelemetry') }}
+                <el-tooltip :content="$t('sysOthers.remoteTelemetryTooltip')" placement="right">
                     <font-awesome-icon icon="question-circle" style="margin-left: 5px; cursor: pointer;"/>
                 </el-tooltip>
             </h3>
             <el-form :model="settings.telemetry" label-width="120px">
-                <el-form-item label="启用">
+                <el-form-item :label="$t('sysOthers.enable')">
                     <el-switch v-model="settings.telemetry.enabled" :disabled="settings.telemetry.fixed"></el-switch>
                 </el-form-item>
             </el-form>
-            <h3 class="first-title">随机图像API
-                <el-tooltip content="API具体用法请查阅文档" placement="right">
+            <h3 class="first-title">{{ $t('sysOthers.cloudflareApiToken') }}
+                <el-tooltip :content="$t('sysOthers.cloudflareApiTokenTooltip')" placement="right" raw-content>
+                    <font-awesome-icon icon="question-circle" style="margin-left: 5px; cursor: pointer;"/>
+                </el-tooltip>
+            </h3>
+            <el-form :model="settings.cloudflareApiToken" label-width="120px">
+                <el-form-item :label="$t('sysOthers.zoneId')">
+                    <el-input v-model="settings.cloudflareApiToken.CF_ZONE_ID" :disabled="settings.cloudflareApiToken.fixed"></el-input>
+                </el-form-item>
+                <el-form-item :label="$t('sysOthers.accountEmail')">
+                    <el-input v-model="settings.cloudflareApiToken.CF_EMAIL" :disabled="settings.cloudflareApiToken.fixed"></el-input>
+                </el-form-item>
+                <el-form-item label="API Key">
+                    <el-input v-model="settings.cloudflareApiToken.CF_API_KEY" :disabled="settings.cloudflareApiToken.fixed" type="password" show-password autocomplete="new-password"></el-input>
+                </el-form-item>
+            </el-form>
+            <h3 class="first-title">{{ $t('sysOthers.randomImageApi') }}
+                <el-tooltip :content="$t('sysOthers.randomImageApiTooltip')" placement="right">
                     <font-awesome-icon icon="question-circle" style="margin-left: 5px; cursor: pointer;"/>
                 </el-tooltip>
             </h3>
             <el-form :model="settings.randomImageAPI" label-width="120px">
-                <el-form-item label="启用">
+                <el-form-item :label="$t('sysOthers.enable')">
                     <el-switch v-model="settings.randomImageAPI.enabled" :disabled="settings.randomImageAPI.fixed"></el-switch>
                 </el-form-item>
                 <el-form-item prop="randomImageAPI.allowedDir">
                     <template #label>
-                        <span>目录</span>
-                        <el-tooltip content="1. 开放随机图权限的目录，默认为根目录，多个目录用逗号分隔 <br/> 2. 目录均采用绝对路径，例如/img/cover，表示该目录及其所有子目录的文件可被随机图API访问" placement="right" raw-content>
+                        <span>{{ $t('sysOthers.directory') }}</span>
+                        <el-tooltip :content="$t('sysOthers.directoryTooltip')" placement="right" raw-content>
                             <font-awesome-icon icon="question-circle" style="margin-left: 5px; cursor: pointer;"/>
                         </el-tooltip>
                     </template>
                     <el-input v-model="settings.randomImageAPI.allowedDir" :disabled="settings.randomImageAPI.fixed"></el-input>
                 </el-form-item>
             </el-form>
-            <h3 class="first-title">访客图库
-                <el-tooltip content="启用后，访客可通过 /browse 路径浏览指定目录的图片（只读，无法删除/移动）" placement="right" raw-content>
+            <h3 class="first-title">{{ $t('sysOthers.publicBrowse') }}
+                <el-tooltip :content="$t('sysOthers.publicBrowseTooltip')" placement="right" raw-content>
                     <font-awesome-icon icon="question-circle" style="margin-left: 5px; cursor: pointer;"/>
                 </el-tooltip>
             </h3>
             <el-form :model="settings.publicBrowse" label-width="120px">
-                <el-form-item label="启用">
+                <el-form-item :label="$t('sysOthers.enable')">
                     <el-switch v-model="settings.publicBrowse.enabled" :disabled="settings.publicBrowse.fixed"></el-switch>
                 </el-form-item>
                 <el-form-item prop="publicBrowse.allowedDir">
                     <template #label>
-                        <span>开放目录</span>
+                        <span>{{ $t('sysOthers.openDirectory') }}</span>
                         <el-tooltip placement="right" raw-content>
                             <template #content>
-                                <div style="max-width: 320px; line-height: 1.6;">
-                                    <p style="margin: 0 0 8px 0;"><b>允许公开浏览的目录，多个目录用逗号分隔</b></p>
-                                    <p style="margin: 0 0 8px 0;">示例：wallpaper,photos,album</p>
-                                    <p style="margin: 0 0 8px 0; color: #909399;">支持子目录：2026/lucky,2026/rich</p>
-                                    <p style="margin: 0; color: #67c23a;">访问链接：https://你的域名/browse/2026/lucky</p>
+                                <div style="max-width: 320px; line-height: 1.6;" v-html="$t('sysOthers.openDirectoryTooltip')">
                                 </div>
                             </template>
                             <font-awesome-icon icon="question-circle" style="margin-left: 5px; cursor: pointer;"/>
@@ -58,48 +70,33 @@
                     <el-input v-model="settings.publicBrowse.allowedDir" :disabled="settings.publicBrowse.fixed" placeholder="wallpaper,photos,album"></el-input>
                 </el-form-item>
             </el-form>
-            <h3 class="first-title">CloudFlare API Token
-                <el-tooltip content="设置后可以使后端拉黑、删除等操作不受CDN缓存限制 <br/> 建议设置,设置方式请查阅文档" placement="right" raw-content>
-                    <font-awesome-icon icon="question-circle" style="margin-left: 5px; cursor: pointer;"/>
-                </el-tooltip>
-            </h3>
-            <el-form :model="settings.cloudflareApiToken" label-width="120px">
-                <el-form-item label="区域ID">
-                    <el-input v-model="settings.cloudflareApiToken.CF_ZONE_ID" :disabled="settings.cloudflareApiToken.fixed"></el-input>
-                </el-form-item>
-                <el-form-item label="账户邮箱">
-                    <el-input v-model="settings.cloudflareApiToken.CF_EMAIL" :disabled="settings.cloudflareApiToken.fixed"></el-input>
-                </el-form-item>
-                <el-form-item label="API Key">
-                    <el-input v-model="settings.cloudflareApiToken.CF_API_KEY" :disabled="settings.cloudflareApiToken.fixed" type="password" show-password autocomplete="new-password"></el-input>
-                </el-form-item>
-            </el-form>
-            <h3 class="first-title">WebDAV
-                <el-tooltip content="启用后，可以通过WebDAV协议访问和管理图片" placement="right" raw-content>
+            <h3 class="first-title">{{ $t('sysOthers.webdav') }}
+                <el-tooltip :content="$t('sysOthers.webdavTooltip')" placement="right" raw-content>
                     <font-awesome-icon icon="question-circle" style="margin-left: 5px; cursor: pointer;"/>
                 </el-tooltip>
             </h3>
             <el-form :model="settings.webDAV" label-width="120px">
-                <el-form-item label="启用">
+                <el-form-item :label="$t('sysOthers.enable')">
                     <el-switch v-model="settings.webDAV.enabled" :disabled="settings.webDAV.fixed"></el-switch>
                 </el-form-item>
-                <el-form-item label="用户名">
+                <el-form-item :label="$t('sysOthers.webdavUsername')">
                     <el-input v-model="settings.webDAV.username" :disabled="settings.webDAV.fixed"></el-input>
                 </el-form-item>
-                <el-form-item label="密码">
+                <el-form-item :label="$t('sysOthers.webdavPassword')">
                     <el-input v-model="settings.webDAV.password" :disabled="settings.webDAV.fixed" type="password" show-password autocomplete="new-password"></el-input>
                 </el-form-item>
-                <el-form-item label="上传渠道">
-                    <el-select v-model="settings.webDAV.uploadChannel" :disabled="settings.webDAV.fixed" placeholder="默认渠道" clearable>
+                <el-form-item :label="$t('sysOthers.webdavUploadChannel')">
+                    <el-select v-model="settings.webDAV.uploadChannel" :disabled="settings.webDAV.fixed" :placeholder="$t('sysOthers.webdavDefaultChannel')" clearable>
                         <el-option label="Telegram" value="telegram"></el-option>
                         <el-option label="Cloudflare R2" value="cfr2"></el-option>
                         <el-option label="S3" value="s3"></el-option>
                         <el-option label="Discord" value="discord"></el-option>
                         <el-option label="HuggingFace" value="huggingface"></el-option>
+                        <el-option label="WebDAV" value="webdav"></el-option>
                     </el-select>
                 </el-form-item>
-                <el-form-item label="指定渠道名" v-if="settings.webDAV.uploadChannel && webdavChannelList.length > 1">
-                    <el-select v-model="settings.webDAV.channelName" :disabled="settings.webDAV.fixed" placeholder="自动选择" clearable>
+                <el-form-item :label="$t('sysOthers.webdavChannelName')" v-if="settings.webDAV.uploadChannel && webdavChannelList.length > 1">
+                    <el-select v-model="settings.webDAV.channelName" :disabled="settings.webDAV.fixed" :placeholder="$t('uploadSettings.autoSelect')" clearable>
                         <el-option
                             v-for="ch in webdavChannelList"
                             :key="ch.name"
@@ -109,55 +106,20 @@
                     </el-select>
                 </el-form-item>
             </el-form>
-            <h3 class="first-title">AI智能命名
-                <el-tooltip content="上传图片时调用AI生成语义化文件名" placement="right" raw-content>
-                    <font-awesome-icon icon="question-circle" style="margin-left: 5px; cursor: pointer;"/>
-                </el-tooltip>
-            </h3>
-            <el-form :model="settings.aiNaming" label-width="120px">
-                <el-form-item label="启用AI命名">
-                    <el-switch v-model="settings.aiNaming.enabled" :disabled="settings.aiNaming.fixed"></el-switch>
-                </el-form-item>
-                <el-form-item label="API地址">
-                    <el-input v-model="settings.aiNaming.apiUrl" :disabled="settings.aiNaming.fixed" placeholder="http://localhost:8066/v1/chat/completions"></el-input>
-                </el-form-item>
-                <el-form-item label="API密钥">
-                    <el-input v-model="settings.aiNaming.apiKey" :disabled="settings.aiNaming.fixed" type="password" show-password autocomplete="new-password"></el-input>
-                </el-form-item>
-                <el-form-item label="模型名称">
-                    <el-input v-model="settings.aiNaming.model" :disabled="settings.aiNaming.fixed" placeholder="gpt-4o"></el-input>
-                </el-form-item>
-                <el-form-item label="提示词模板">
-                    <el-input v-model="settings.aiNaming.prompt" :disabled="settings.aiNaming.fixed" type="textarea" :rows="3" placeholder="Please give this image a concise, descriptive filename..."></el-input>
-                </el-form-item>
-                <el-form-item label="超时时间(毫秒)">
-                    <el-input-number v-model="settings.aiNaming.timeout" :disabled="settings.aiNaming.fixed" :min="5000" :max="60000" :step="1000"></el-input-number>
-                </el-form-item>
-                <el-form-item label="最大重试次数">
-                    <el-input-number v-model="settings.aiNaming.maxRetries" :disabled="settings.aiNaming.fixed" :min="0" :max="5" :step="1"></el-input-number>
-                </el-form-item>
-                <el-form-item label="降级命名方式">
-                    <el-select v-model="settings.aiNaming.fallbackNameType" :disabled="settings.aiNaming.fixed" placeholder="默认">
-                        <el-option label="默认" value="default"></el-option>
-                        <el-option label="仅前缀" value="index"></el-option>
-                        <el-option label="仅原名" value="origin"></el-option>
-                        <el-option label="短链接" value="short"></el-option>
-                    </el-select>
-                </el-form-item>
-            </el-form>
         </div>
 
-
+    
         <!-- 悬浮保存按钮 -->
-        <FloatingSaveButton :show="!loading" @click="saveSettings" />
+        <FloatingSaveButton :show="!loading" :loading="saving" :dirty="hasUnsavedChanges" @click="saveSettings" />
     </div>
 </template>
 
 <script>
 import fetchWithAuth from '@/utils/fetchWithAuth';
 import FloatingSaveButton from '@/components/FloatingSaveButton.vue';
-
+import unsavedSettings from '@/mixins/unsavedSettings';
 export default {
+mixins: [unsavedSettings],
 components: {
     FloatingSaveButton
 },
@@ -168,15 +130,16 @@ data() {
             randomImageAPI: {},
             cloudflareApiToken: {},
             webDAV: {},
-            publicBrowse: {},
-            aiNaming: {}
+            publicBrowse: {}
         },
         availableChannels: {}, // 可用渠道列表
         // 加载状态
-        loading: true
+        loading: true,
+        saving: false
     };
 },
 computed: {
+    editableSettings() { return this.settings; },
     // WebDAV 当前渠道类型对应的渠道列表
     webdavChannelList() {
         const channelType = this.settings.webDAV?.uploadChannel;
@@ -186,21 +149,32 @@ computed: {
 watch: {
     'settings.webDAV.uploadChannel'() {
         // 切换渠道类型时清空指定的渠道名称
-        if (this.settings.webDAV) {
+        if (!this.loading && this.settings.webDAV) {
             this.settings.webDAV.channelName = '';
         }
     }
 },
 methods: {
-    saveSettings() {
-        fetchWithAuth('/api/manage/sysConfig/others', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(this.settings)
-        })
-        .then(() => this.$message.success('设置已保存'));
+    async saveSettings() {
+        if (this.saving) return;
+        const submitted = JSON.parse(JSON.stringify(this.settings));
+        this.saving = true;
+        try {
+            const response = await fetchWithAuth('/api/manage/sysConfig/others', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(submitted)
+            });
+            if (!response.ok) throw new Error(this.$t('floatingSave.failed'));
+            this.markSettingsSaved(submitted);
+            this.$message.success(this.$t('sysOthers.settingsSaved'));
+        } catch {
+            this.$message.error(this.$t('floatingSave.failed'));
+        } finally {
+            this.saving = false;
+        }
     },
     async fetchAvailableChannels() {
         try {
@@ -215,11 +189,13 @@ methods: {
 },
 mounted() {
     this.loading = true;
-    // 获取上传设置
+    // 获取其他设置
     fetchWithAuth('/api/manage/sysConfig/others')
     .then((response) => response.json())
-    .then((data) => {
+    .then(async (data) => {
         this.settings = data;
+        await this.$nextTick();
+        this.markSettingsSaved();
     })
     .finally(() => {
         this.loading = false;
@@ -232,7 +208,6 @@ mounted() {
 
 <style scoped>
 .others-settings {
-    padding: 20px;
     min-height: 500px;
 }
 
@@ -260,22 +235,16 @@ mounted() {
     border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
-/* 表单样式 - 上下排列左对齐 */
+/* 表单样式 - 上下排列左对齐(对齐系统状态卡片风格,无 hover 动效) */
 .first-settings :deep(.el-form) {
-    padding: 16px 20px;
-    background: var(--glass-bg);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border-radius: 12px;
+    padding: 20px 24px;
+    background-color: var(--glass-bg) !important;
+    backdrop-filter: blur(20px) saturate(1.4);
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+    border-radius: 16px;
     border: 1px solid var(--glass-border);
     margin-bottom: 20px;
     box-shadow: var(--glass-shadow);
-    transition: all 0.3s ease;
-}
-
-.first-settings :deep(.el-form:hover) {
-    box-shadow: var(--glass-shadow-hover);
-    background: var(--glass-bg-hover);
 }
 
 .first-settings :deep(.el-form-item) {
@@ -316,11 +285,6 @@ mounted() {
 
 /* 移动端适配 */
 @media (max-width: 768px) {
-    .others-settings {
-        padding: 15px;
-        padding-bottom: 80px; /* 为悬浮按钮留出空间 */
-    }
-    
     .first-settings :deep(.el-form) {
         padding: 12px 15px;
     }

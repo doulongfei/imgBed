@@ -5,7 +5,7 @@
     
     <div class="whitelist-content">
       <!-- 返回首页按钮 -->
-      <div class="back-button-wrapper">
+      <div class="back-button-wrapper" data-entry="left">
         <el-button 
           class="back-button" 
           @click="goHome"
@@ -17,7 +17,7 @@
       </div>
 
       <!-- 白名单图标和动画 -->
-      <div class="status-animation">
+      <div class="status-animation" data-entry="down">
         <div class="status-icon">
           <font-awesome-icon icon="shield-alt" class="shield-icon" />
           <div class="status-badge">
@@ -27,13 +27,10 @@
       </div>
       
       <!-- 提示信息 -->
-      <div class="status-info">
-        <h1 class="status-title">白名单模式已启用</h1>
+      <div class="status-info" data-entry="up">
+        <h1 class="status-title">{{ $t('whitelist.title') }}</h1>
         <p class="status-description">
-          抱歉，当前已开启白名单模式，上传的图片需要审核通过后才能展示，请等待审核通过后再进行访问。
-        </p>
-        <p class="status-description-en">
-          Sorry, the whitelist mode is currently enabled, the uploaded images need to be audited before they can be displayed, please wait for the audit to be passed before visiting.
+          {{ $t('whitelist.description') }}
         </p>
         
         <!-- 操作按钮 -->
@@ -45,7 +42,7 @@
             @click="goHome"
           >
             <font-awesome-icon icon="home" class="btn-icon" />
-            返回首页
+            {{ $t('whitelist.goHome') }}
           </el-button>
           
           <el-button 
@@ -54,21 +51,21 @@
             @click="goBack"
           >
             <font-awesome-icon icon="arrow-left" class="btn-icon" />
-            返回上页
+            {{ $t('whitelist.goBack') }}
           </el-button>
         </div>
         
         <!-- 帮助信息 -->
         <div class="help-info">
-          <p class="help-text">您可以尝试：</p>
+          <p class="help-text">{{ $t('whitelist.helpText') }}</p>
           <div class="quick-links">
             <a href="javascript:void(0)" @click="goHome" class="quick-link">
               <font-awesome-icon icon="cloud-upload-alt" />
-              图片上传
+              {{ $t('whitelist.uploadImage') }}
             </a>
             <a href="javascript:void(0)" @click="refreshPage" class="quick-link">
               <font-awesome-icon icon="redo" />
-              刷新页面
+              {{ $t('whitelist.refreshPage') }}
             </a>
           </div>
         </div>
@@ -150,7 +147,7 @@ export default {
   justify-content: center;
   position: relative;
   overflow: hidden;
-  background: var(--bg-color, linear-gradient(135deg, #667eea 0%, #764ba2 100%));
+  background: var(--bg-color, #2563EB);
   color: var(--text-color, #333);
 }
 
@@ -169,11 +166,12 @@ export default {
   max-width: 600px;
   padding: 2rem;
   position: relative;
-  background: rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(20px);
+  background: var(--glass-bg);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
   border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
 }
 
 /* 返回按钮 */
@@ -188,14 +186,14 @@ export default {
   background: var(--toolbar-button-bg-color, rgba(255, 255, 255, 0.9));
   border: none;
   color: var(--toolbar-button-text-color, #333);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+  box-shadow: none;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .back-button:hover {
-  transform: translateY(-2px) scale(1.1);
-  box-shadow: 0 6px 25px rgba(0, 0, 0, 0.2);
-  background: var(--primary-color, #409eff);
+  transform: scale(1.1);
+  box-shadow: none;
+  background: var(--primary-color, #2563EB);
   color: white;
 }
 
@@ -213,9 +211,9 @@ export default {
 
 .shield-icon {
   font-size: 4rem;
-  color: var(--primary-color, #409eff);
+  color: var(--primary-color, #2563EB);
   animation: pulse 2s ease-in-out infinite;
-  filter: drop-shadow(0 0 20px rgba(64, 158, 255, 0.3));
+  filter: drop-shadow(0 0 20px rgba(37, 99, 235, 0.3));
 }
 
 .status-badge {
@@ -230,7 +228,7 @@ export default {
   align-items: center;
   justify-content: center;
   border: 3px solid white;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+  box-shadow: none;
 }
 
 .clock-icon {
@@ -239,20 +237,13 @@ export default {
   animation: tick 1s ease-in-out infinite;
 }
 
-/* 状态信息 */
-.status-info {
-  animation: fadeInUp 1s ease-out 0.5s both;
-}
-
+/* 状态信息的入场位移与渐显由入口控制器统一处理。 */
 .status-title {
   font-size: 2rem;
   font-weight: 700;
   margin-bottom: 1rem;
   color: var(--text-color, #333);
-  background: var(--not-found-title-text-color, linear-gradient(45deg, #409eff, #67c23a));
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--not-found-title-text-color, #2563EB);
 }
 
 .status-description {
@@ -286,13 +277,13 @@ export default {
   padding: 12px 24px;
   font-weight: 600;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+  box-shadow: none;
   border: none;
   min-width: 140px;
 }
 
 .primary-btn {
-  background: var(--primary-color, #409eff);
+  background: var(--primary-color, #2563EB);
   color: white;
 }
 
@@ -302,8 +293,7 @@ export default {
 }
 
 .action-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+  box-shadow: none;
 }
 
 .btn-icon {
@@ -312,7 +302,6 @@ export default {
 
 /* 帮助信息 */
 .help-info {
-  animation: fadeInUp 1s ease-out 1s both;
   margin-bottom: 1.5rem;
 }
 
@@ -331,15 +320,14 @@ export default {
 }
 
 .quick-link {
-  color: var(--primary-color, #409eff);
+  color: var(--primary-color, #2563EB);
   text-decoration: none;
   font-weight: 500;
   padding: 0.5rem 1rem;
   border-radius: 15px;
   background: var(--toolbar-button-bg-color, rgba(255, 255, 255, 0.8));
-  backdrop-filter: blur(10px);
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  border: 1px solid rgba(64, 158, 255, 0.2);
+  border: 1px solid rgba(37, 99, 235, 0.2);
   font-size: 0.85rem;
   display: flex;
   align-items: center;
@@ -347,15 +335,13 @@ export default {
 }
 
 .quick-link:hover {
-  background: var(--primary-color, #409eff);
+  background: var(--primary-color, #2563EB);
   color: white;
-  transform: translateY(-2px);
-  box-shadow: 0 4px 15px rgba(64, 158, 255, 0.3);
+  box-shadow: none;
 }
 
 /* 项目信息 */
 .powered-by {
-  animation: fadeInUp 1s ease-out 1.2s both;
   padding-top: 1rem;
   border-top: 1px solid rgba(255, 255, 255, 0.2);
   opacity: 0.8;
@@ -368,7 +354,7 @@ export default {
 }
 
 .project-link {
-  color: var(--primary-color, #409eff);
+  color: var(--primary-color, #2563EB);
   text-decoration: none;
   font-weight: 600;
   transition: all 0.3s ease;
@@ -392,7 +378,7 @@ export default {
 
 .floating-shape {
   position: absolute;
-  background: rgba(64, 158, 255, 0.1);
+  background: rgba(37, 99, 235, 0.1);
   border-radius: 50%;
   animation: floatShapes 8s ease-in-out infinite;
 }
@@ -469,17 +455,6 @@ export default {
   50% {
     transform: translateY(-25px) rotate(180deg);
     opacity: 0.3;
-  }
-}
-
-@keyframes fadeInUp {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -561,13 +536,8 @@ export default {
 /* 深色模式适配 */
 @media (prefers-color-scheme: dark) {
   .whitelist-container {
-    background: var(--bg-color, linear-gradient(135deg, #2c3e50 0%, #34495e 100%));
+    background: var(--bg-color, #1F1F22);
     color: var(--text-color, #e4e7ed);
-  }
-  
-  .whitelist-content {
-    background: rgba(0, 0, 0, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.1);
   }
   
   .status-title {
@@ -579,15 +549,15 @@ export default {
   }
   
   .status-description-en {
-    color: var(--text-color-secondary, #909399);
+    color: var(--text-color-secondary, #A1A1AA);
   }
   
   .help-text {
-    color: var(--text-color-secondary, #909399);
+    color: var(--text-color-secondary, #A1A1AA);
   }
   
   .powered-by p {
-    color: var(--text-color-secondary, #909399);
+    color: var(--text-color-secondary, #A1A1AA);
   }
 }
-</style>  
+</style>

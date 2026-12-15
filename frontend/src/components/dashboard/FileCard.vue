@@ -10,6 +10,9 @@
             <div v-if="item.metadata?.ListType === 'White'" class="success-tag">{{ channelTag }}</div>
             <div v-else-if="item.metadata?.ListType === 'Block' || item.metadata?.Label === 'adult'" class="fail-tag">{{ channelTag }}</div>
             <div v-else class="success-tag">{{ channelTag }}</div>
+            <div v-if="expiresAt !== null" class="expiry-tag" :class="`expiry-${expiryState}`" :title="expiryTitle">
+                <font-awesome-icon icon="clock"></font-awesome-icon>
+            </div>
             <div v-if="item.metadata?.Tags && item.metadata?.Tags.length > 0" class="primary-tag">
                 <font-awesome-icon icon="tag" style="margin-right: 3px; font-size: 12px;"></font-awesome-icon>
                 {{ item.metadata.Tags[0] }}
@@ -24,7 +27,7 @@
             <div v-if="videoLoading" class="skeleton-wrapper"></div>
             <div v-else-if="videoError" class="error-wrapper" @click="$emit('detail')">
                 <font-awesome-icon icon="exclamation-triangle" class="error-icon"/>
-                <span class="error-text">加载失败</span>
+                <span class="error-text">{{ $t('dashboard.loadFailed') }}</span>
             </div>
             <video 
                 v-show="!videoLoading && !videoError"
@@ -56,6 +59,7 @@
             :preview-src-list="previewSrcList" 
             fit="cover" 
             lazy 
+            decoding="async"
             class="image-preview"
         >
             <template #placeholder>
@@ -64,7 +68,7 @@
             <template #error>
                 <div class="error-wrapper" @click.stop="$emit('detail')">
                     <font-awesome-icon icon="image" class="error-icon"/>
-                    <span class="error-text">加载失败</span>
+                    <span class="error-text">{{ $t('dashboard.loadFailed') }}</span>
                 </div>
             </template>
         </el-image>
@@ -81,29 +85,29 @@
             </div>
             <div class="action-bar">
                 <div class="action-bar-left">
-                    <el-tooltip :disabled="disableTooltip" content="详情" placement="top">
+                    <el-tooltip :disabled="disableTooltip" :content="$t('dashboard.detail')" placement="top" :show-after="1000">
                         <button class="action-btn" @click.stop="$emit('detail')">
                             <font-awesome-icon icon="info-circle"></font-awesome-icon>
                         </button>
                     </el-tooltip>
                 </div>
                 <div class="action-bar-right">
-                    <el-tooltip :disabled="disableTooltip" content="移动" placement="top">
+                    <el-tooltip :disabled="disableTooltip" :content="$t('dashboard.moveFile')" placement="top" :show-after="1000">
                         <button class="action-btn" @click.stop="$emit('move')">
                             <font-awesome-icon icon="file-export"></font-awesome-icon>
                         </button>
                     </el-tooltip>
-                    <el-tooltip :disabled="disableTooltip" content="删除" placement="top">
+                    <el-tooltip :disabled="disableTooltip" :content="$t('dashboard.delete')" placement="top" :show-after="1000">
                         <button class="action-btn action-btn-danger" @click.stop="$emit('delete')">
                             <font-awesome-icon icon="trash-alt"></font-awesome-icon>
                         </button>
                     </el-tooltip>
-                    <el-tooltip :disabled="disableTooltip" content="下载" placement="top">
+                    <el-tooltip :disabled="disableTooltip" :content="$t('dashboard.downloadFile')" placement="top" :show-after="1000">
                         <button class="action-btn" @click.stop="$emit('download')">
                             <font-awesome-icon icon="download"></font-awesome-icon>
                         </button>
                     </el-tooltip>
-                    <el-tooltip :disabled="disableTooltip" content="复制链接" placement="top">
+                    <el-tooltip :disabled="disableTooltip" :content="$t('dashboard.copyLink')" placement="top" :show-after="1000">
                         <button class="action-btn" @click.stop="$emit('copy')">
                             <font-awesome-icon icon="copy"></font-awesome-icon>
                         </button>
@@ -115,8 +119,15 @@
 </template>
 
 <script>
+import { useExpiryClock } from '@/utils/dashboard/useExpiryClock';
+import { isImageFile, isVideoFile, isAudioFile } from '@/utils/mimeTypes';
+import { formatExpiresAt, getExpiresAt, getExpiryState } from '@/utils/fileExpiry';
+
 export default {
     name: 'FileCard',
+    setup() {
+        return { expiryNow: useExpiryClock() };
+    },
     props: {
         item: { type: Object, required: true },
         selected: { type: Boolean, default: false },
@@ -133,34 +144,29 @@ export default {
         }
     },
     computed: {
+        expiresAt() {
+            return getExpiresAt(this.item?.metadata);
+        },
+        expiryState() {
+            return getExpiryState(this.expiresAt, this.expiryNow);
+        },
+        expiryTitle() {
+            if (this.expiresAt === null) return '';
+            const time = formatExpiresAt(this.expiresAt, this.$i18n?.locale);
+            if (this.expiryState === 'expired') return `${time} · ${this.$t('fileExpiry.expiredWaiting')}`;
+            return this.$t(this.expiryState === 'soon' ? 'fileExpiry.expiresSoon' : 'fileExpiry.badge', { time });
+        },
         channelTag() {
             return this.item.channelTag || '';
         },
         isVideo() {
-            // 先通过 content-type 判断
-            const fileType = this.item.metadata?.FileType?.toLowerCase() || '';
-            if (fileType.includes('video')) return true;
-            // 再通过文件后缀判断
-            const name = this.item.name?.toLowerCase() || '';
-            return name.endsWith('.mp4') || name.endsWith('.webm') || name.endsWith('.mov') || name.endsWith('.avi');
+            return isVideoFile(this.item);
         },
         isAudio() {
-            // 先通过 content-type 判断
-            const fileType = this.item.metadata?.FileType?.toLowerCase() || '';
-            if (fileType.includes('audio')) return true;
-            // 再通过文件后缀判断
-            const name = this.item.name?.toLowerCase() || '';
-            return name.endsWith('.mp3') || name.endsWith('.wav') || name.endsWith('.ogg') || name.endsWith('.flac');
+            return isAudioFile(this.item);
         },
         isImage() {
-            // 先通过 content-type 判断
-            const fileType = this.item.metadata?.FileType?.toLowerCase() || '';
-            if (fileType.includes('image')) return true;
-            // 再通过文件后缀判断
-            const name = this.item.name?.toLowerCase() || '';
-            return name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.png') || 
-                   name.endsWith('.gif') || name.endsWith('.webp') || name.endsWith('.svg') || 
-                   name.endsWith('.bmp') || name.endsWith('.avif') || name.endsWith('.heic') || name.endsWith('.heif');
+            return isImageFile(this.item);
         },
         displayName() {
             const fileName = this.item.metadata?.FileName || this.item.name || '';
@@ -229,14 +235,33 @@ export default {
 
 <style scoped>
 .img-card {
+    box-sizing: border-box;
     width: 100%;
     height: 22vh;
-    background: var(--admin-dashboard-imgcard-bg-color);
+    content-visibility: auto;
+    contain: layout paint style;
+    contain-intrinsic-size: 260px;
+    background-color: var(--glass-bg) !important;
+    backdrop-filter: blur(20px) saturate(1.4);
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+    border: 1px solid var(--glass-border);
     border-radius: 8px;
     box-shadow: var(--admin-dashboard-imgcard-shadow);
     overflow: hidden;
     position: relative;
     transition: transform 0.3s ease;
+}
+/* 顶部标签区柔和遮罩(从顶部往下淡出) */
+.img-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 45%;
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.12) 50%, transparent 100%);
+    pointer-events: none;
+    z-index: 5;
 }
 .img-card :deep(.el-card__body) {
     padding: 0;
@@ -249,6 +274,14 @@ export default {
     right: 10px;
     transform: scale(1.5);
     z-index: 10;
+}
+
+.img-card :deep(.el-checkbox__inner) {
+    width: 14px !important;
+    min-width: 14px;
+    height: 14px !important;
+    min-height: 14px;
+    border-radius: 50% !important;
 }
 .img-card:hover {
     transform: scale(1.05);
@@ -266,7 +299,7 @@ export default {
 .img-card:hover .image-preview,
 .img-card:hover .video-preview,
 .img-card:hover .file-icon {
-    transform: scale(1.08);
+    transform: scale(1.03);
 }
 .image-preview:hover {
     opacity: 0.8;
@@ -291,7 +324,6 @@ export default {
     height: auto;
     line-height: 1.2;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-    backdrop-filter: blur(4px);
 }
 .fail-tag {
     background-color: rgba(220, 53, 69, 0.6);
@@ -304,7 +336,23 @@ export default {
     height: auto;
     line-height: 1.2;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-    backdrop-filter: blur(4px);
+}
+.expiry-tag {
+    --expiry-color: var(--el-color-success);
+    background-color: var(--expiry-color);
+    color: rgba(255, 255, 255, 0.95);
+    border: 1px solid var(--expiry-color);
+    padding: 3px 6px;
+    border-radius: 6px;
+    font-size: 11px;
+    line-height: 1.2;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.expiry-tag.expiry-soon {
+    --expiry-color: var(--el-color-warning);
+}
+.expiry-tag.expiry-expired {
+    --expiry-color: var(--el-color-danger);
 }
 .primary-tag {
     background-color: rgba(250, 82, 194, 0.6);
@@ -319,7 +367,6 @@ export default {
     height: auto;
     line-height: 1.2;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-    backdrop-filter: blur(4px);
 }
 .file-preview {
     display: flex;
@@ -345,7 +392,7 @@ export default {
     bottom: 0;
     left: 0;
     right: 0;
-    background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.25) 50%, transparent 100%);
     padding: clamp(15px, 2.5vh, 30px) clamp(6px, 1vw, 12px) clamp(5px, 0.8vh, 10px);
     display: flex;
     flex-direction: column;
@@ -411,6 +458,51 @@ export default {
     background: rgba(239, 68, 68, 0.6);
 }
 @media (max-width: 768px) {
+    .img-card {
+        height: 148px;
+        border-radius: 7px;
+        contain-intrinsic-size: 148px;
+    }
+
+    .img-card :deep(.el-checkbox) {
+        top: 6px;
+        right: 6px;
+        transform: scale(1.1);
+    }
+
+    .img-card:hover {
+        transform: none;
+    }
+
+    .file-short-info {
+        gap: 3px;
+        max-width: calc(100% - 38px);
+    }
+
+    .success-tag,
+    .fail-tag,
+    .primary-tag {
+        max-width: 72px;
+        padding: 2px 5px;
+        border-radius: 5px;
+        font-size: 9px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .card-bottom-overlay {
+        padding: 22px 6px 6px;
+    }
+
+    .file-name {
+        font-size: 11px;
+    }
+
+    .file-icon {
+        font-size: 34px;
+    }
+
     .action-bar {
         display: none !important;
     }

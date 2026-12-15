@@ -1,16 +1,17 @@
-import { createApp } from 'vue'
+import { createApp, nextTick } from 'vue'
 import { createHead } from '@vueuse/head'; // 导入 createHead
-import ElementPlus from 'element-plus'
+import ElementPlus, { messageConfig } from 'element-plus'
 import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
 
 import { library } from '@fortawesome/fontawesome-svg-core';
-import { fas } from '@fortawesome/free-solid-svg-icons'; // 引入所有 solid 图标
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
+import fontAwesomeIcons from './utils/fontawesomeIcons';
 
 import App from './App.vue'
 import router from './router'
 import store from './store'
+import i18n, { initializeLocale } from './locales'
 
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import 'element-plus/theme-chalk/dark/css-vars.css'
@@ -20,7 +21,10 @@ import './styles/global.css'
 import 'overlayscrollbars/overlayscrollbars.css'
 
 
-library.add(fas);
+library.add(...fontAwesomeIcons);
+
+// 保留首条消息的顶部间距，同时允许 Element Plus 动态计算后续消息的位置。
+messageConfig.offset = 30;
 
 const app = createApp(App);
 const head = createHead(); // 创建 head 对象
@@ -86,13 +90,13 @@ const presetSiteIcon = (isDarkMode, userConfig) => {
     maskIconLink.rel = 'mask-icon';
 
     if (isDarkMode) {
-        iconLink.href = userConfig?.siteIcon || '/logo-dark.png';
-        appleIconLink.href = userConfig?.siteIcon || '/logo-dark.png';
-        maskIconLink.href = userConfig?.siteIcon || '/logo-dark.png';
+        iconLink.href = userConfig?.siteIcon || '/static/media/logo-dark.png';
+        appleIconLink.href = userConfig?.siteIcon || '/static/media/logo-dark.png';
+        maskIconLink.href = userConfig?.siteIcon || '/static/media/logo-dark.png';
     } else {
-        iconLink.href = userConfig?.siteIcon || '/logo.png';
-        appleIconLink.href = userConfig?.siteIcon || '/logo.png';
-        maskIconLink.href = userConfig?.siteIcon || '/logo.png';
+        iconLink.href = userConfig?.siteIcon || '/static/media/logo.png';
+        appleIconLink.href = userConfig?.siteIcon || '/static/media/logo.png';
+        maskIconLink.href = userConfig?.siteIcon || '/static/media/logo.png';
     }
 
     document.head.appendChild(iconLink);
@@ -100,7 +104,10 @@ const presetSiteIcon = (isDarkMode, userConfig) => {
     document.head.appendChild(maskIconLink);
 };
 
-store.dispatch('fetchUserConfig').then(() => {
+store.dispatch('fetchUserConfig', window.__siteEntryBootstrap?.configReady).then(() => {
+    // 优先恢复用户选择；没有持久化选择时使用网页默认语言
+    initializeLocale(store.getters.userConfig?.defaultLanguage);
+
     // 初始化时应用 dark 模式
     initDarkModeClass();
 
@@ -124,9 +131,26 @@ store.dispatch('fetchUserConfig').then(() => {
             presetSiteIcon(store.state.useDarkMode, store.getters.userConfig);
         }
     });
-
-    app.use(store).use(router).use(ElementPlus).mount('#app');
 }).catch(error => {
     console.error('Failed to load user configuration:', error);
-    app.use(store).use(router).use(ElementPlus).use(head).mount('#app');
+    initializeLocale();
+}).finally(async () => {
+    window.__siteEntry?.updateConfig(store.getters.userConfig, i18n.global.locale, true);
+    app.use(store).use(router).use(ElementPlus).use(i18n).use(head);
+    // 等待初始鉴权重定向、路由组件与其样式，再挂载和启动入场过渡。
+    try {
+        await router.isReady();
+    } catch (error) {
+        console.error('Failed to initialize the first route:', error);
+    }
+    app.mount('#app');
+    await nextTick();
+    if (window.__siteEntry) {
+        await window.__siteEntry.finish();
+    } else {
+        // 独立动画资源加载失败时，也保证页面正常显示和交互。
+        document.documentElement.classList.remove('entry-loading');
+        document.getElementById('app').removeAttribute('inert');
+        document.getElementById('entry-loader')?.remove();
+    }
 })

@@ -135,6 +135,66 @@ D1Database.prototype.listFiles = function(options) {
     });
 };
 
+/**
+ * 列出已到期的文件，按到期时间升序；跳过删除失败后仍在等待重试的文件
+ * 条件必须与 idx_files_expires 的表达式一致才能走索引，只读取已到期的行
+ */
+D1Database.prototype.listExpiredFiles = function(now, limit) {
+    var stmt = this.db.prepare(
+        "SELECT id, value, metadata FROM files WHERE json_extract(metadata, '$.ExpiresAt') <= ? " +
+        "AND COALESCE(json_extract(metadata, '$.ExpiryCleanupRetryAt'), 0) <= ? " +
+        "ORDER BY json_extract(metadata, '$.ExpiresAt') LIMIT ?"
+    );
+    return stmt.bind(now, now, limit).all().then(function(response) {
+        return (response.results || []).map(function(row) {
+            return {
+                id: row.id,
+                value: row.value,
+                metadata: JSON.parse(row.metadata || '{}')
+            };
+        });
+    });
+};
+
+/**
+ * 仅当记录仍是确认时的版本（到期时间和上传时间都相同）才删除（有效期清理用），返回是否已删除
+ * 记录在清理期间被续期、改为永久或被同名上传替换时保留
+ */
+D1Database.prototype.deleteExpiredFileIfUnchanged = function(fileId, expiresAt, timeStamp) {
+    var stmt = this.db.prepare(
+        "DELETE FROM files WHERE id = ? AND json_extract(metadata, '$.ExpiresAt') = ? " +
+        "AND json_extract(metadata, '$.TimeStamp') IS ?"
+    );
+    return stmt.bind(fileId, expiresAt, timeStamp === undefined ? null : timeStamp).run().then(function(result) {
+        return Boolean(result && result.meta && result.meta.changes > 0);
+    });
+};
+
+/**
+ * 删除失败的到期文件推迟到 retryAt 再处理，避免持续失败的文件一直占据每次清理的批次
+ * 只在记录仍是确认时的版本（到期时间和上传时间相同）时写入
+ */
+D1Database.prototype.deferExpiredFileCleanup = function(fileId, expiresAt, timeStamp, retryAt) {
+    var stmt = this.db.prepare(
+        "UPDATE files SET metadata = json_set(metadata, '$.ExpiryCleanupRetryAt', ?) " +
+        "WHERE id = ? AND json_extract(metadata, '$.ExpiresAt') = ? AND json_extract(metadata, '$.TimeStamp') IS ?"
+    );
+    return stmt.bind(retryAt, fileId, expiresAt, timeStamp === undefined ? null : timeStamp).run();
+};
+
+/**
+ * 统计当前可以清理的文件数：已到期，且不在删除失败后的重试等待中（条件与 listExpiredFiles 一致）
+ */
+D1Database.prototype.countExpiredFiles = function(now) {
+    var stmt = this.db.prepare(
+        "SELECT COUNT(*) AS count FROM files WHERE json_extract(metadata, '$.ExpiresAt') <= ? " +
+        "AND COALESCE(json_extract(metadata, '$.ExpiryCleanupRetryAt'), 0) <= ?"
+    );
+    return stmt.bind(now, now).first().then(function(result) {
+        return result ? Number(result.count) : 0;
+    });
+};
+
 // ==================== 设置操作 ====================
 
 /**
@@ -177,24 +237,37 @@ D1Database.prototype.listSettings = function(options) {
     options = options || {};
     var prefix = options.prefix || '';
     var limit = options.limit || 1000;
-    
+    var cursor = options.cursor || null;
+
     var query = 'SELECT key, value FROM settings';
     var params = [];
-    
+
     if (prefix) {
         query += ' WHERE key LIKE ?';
         params.push(prefix + '%');
     }
-    
+
+    // 与 listFiles 一致返回 cursor，否则超过 limit 的键（如大量会话）会让后面的设置永远读不到
+    if (cursor) {
+        query += prefix ? ' AND' : ' WHERE';
+        query += ' key > ?';
+        params.push(cursor);
+    }
+
     query += ' ORDER BY key LIMIT ?';
-    params.push(limit);
-    
+    params.push(limit + 1);
+
     var stmt = this.db.prepare(query);
     if (params.length > 0) {
         stmt = stmt.bind.apply(stmt, params);
     }
     return stmt.all().then(function(response) {
         var results = response.results || [];
+        var hasMore = results.length > limit;
+        if (hasMore) {
+            results.pop();
+        }
+
         var keys = results.map(function(row) {
             return {
                 name: row.key,
@@ -202,7 +275,11 @@ D1Database.prototype.listSettings = function(options) {
             };
         });
 
-        return { keys: keys };
+        return {
+            keys: keys,
+            cursor: hasMore && keys.length > 0 ? keys[keys.length - 1].name : null,
+            list_complete: !hasMore
+        };
     });
 };
 
@@ -304,8 +381,8 @@ D1Database.prototype.extractMetadataFields = function(metadata) {
         channel: metadata.Channel || null,
         channelName: metadata.ChannelName || null,
         tgFileId: metadata.TgFileId || null,
-        tgChatId: metadata.TgChatId || null,
-        tgBotToken: metadata.TgBotToken || null,
+        tgChatId: null,
+        tgBotToken: null,
         isChunked: metadata.IsChunked || false
     };
 };
@@ -318,12 +395,14 @@ D1Database.prototype.extractMetadataFields = function(metadata) {
 D1Database.prototype.put = function(key, value, options) {
     options = options || {};
 
-    if (key.startsWith('manage@sysConfig@')) {
-        return this.putSetting(key, value);
-    } else if (key.startsWith('manage@index@operation_')) {
+    if (key.startsWith('manage@index@operation_')) {
         var operationId = key.replace('manage@index@operation_', '');
         var operation = JSON.parse(value);
         return this.putIndexOperation(operationId, operation);
+    } else if (key.startsWith('manage@')) {
+        // 所有 manage@ 前缀的键统一存入 settings 表
+        var category = key.split('@')[1] || '';
+        return this.putSetting(key, value, category);
     } else {
         return this.putFile(key, value, options);
     }
@@ -335,13 +414,13 @@ D1Database.prototype.put = function(key, value, options) {
 D1Database.prototype.get = function(key) {
     var self = this;
 
-    if (key.startsWith('manage@sysConfig@')) {
-        return this.getSetting(key);
-    } else if (key.startsWith('manage@index@operation_')) {
+    if (key.startsWith('manage@index@operation_')) {
         var operationId = key.replace('manage@index@operation_', '');
         return this.getIndexOperation(operationId).then(function(operation) {
             return operation ? JSON.stringify(operation) : null;
         });
+    } else if (key.startsWith('manage@')) {
+        return this.getSetting(key);
     } else {
         return this.getFile(key).then(function(file) {
             return file ? file.value : null;
@@ -355,7 +434,7 @@ D1Database.prototype.get = function(key) {
 D1Database.prototype.getWithMetadata = function(key) {
     var self = this;
 
-    if (key.startsWith('manage@sysConfig@')) {
+    if (key.startsWith('manage@')) {
         return this.getSetting(key).then(function(value) {
             return value ? { value: value, metadata: {} } : null;
         });
@@ -368,11 +447,11 @@ D1Database.prototype.getWithMetadata = function(key) {
  * 通用的delete方法
  */
 D1Database.prototype.delete = function(key) {
-    if (key.startsWith('manage@sysConfig@')) {
-        return this.deleteSetting(key);
-    } else if (key.startsWith('manage@index@operation_')) {
+    if (key.startsWith('manage@index@operation_')) {
         var operationId = key.replace('manage@index@operation_', '');
         return this.deleteIndexOperation(operationId);
+    } else if (key.startsWith('manage@')) {
+        return this.deleteSetting(key);
     } else {
         return this.deleteFile(key);
     }
@@ -386,9 +465,7 @@ D1Database.prototype.list = function(options) {
     var prefix = options.prefix || '';
     var self = this;
 
-    if (prefix.startsWith('manage@sysConfig@')) {
-        return this.listSettings(options);
-    } else if (prefix.startsWith('manage@index@operation_')) {
+    if (prefix.startsWith('manage@index@operation_')) {
         return this.listIndexOperations(options).then(function(operations) {
             var keys = operations.map(function(op) {
                 return {
@@ -397,6 +474,8 @@ D1Database.prototype.list = function(options) {
             });
             return { keys: keys };
         });
+    } else if (prefix.startsWith('manage@')) {
+        return this.listSettings(options);
     } else {
         return this.listFiles(options);
     }

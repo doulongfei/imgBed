@@ -2,16 +2,16 @@
     <div class="history-container" :class="{ 'active': show }">
         <div class="history-header">
             <div class="header-left">
-                <h2>历史记录</h2>
-                <span class="record-count">共 {{ totalCount }} 条</span>
+                <h2>{{ $t('uploadHistory.title') }}</h2>
+                <span class="record-count">{{ $t('uploadHistory.totalRecords', { count: totalCount }) }}</span>
             </div>
             <div class="header-right">
-                <el-tooltip content="切换视图" placement="bottom">
+                <el-tooltip :content="$t('uploadHistory.switchView')" placement="bottom" :show-after="1000">
                     <el-button circle @click="toggleViewMode">
                         <font-awesome-icon :icon="viewMode === 'grid' ? 'list' : 'th-large'" />
                     </el-button>
                 </el-tooltip>
-                <el-tooltip content="清空记录" placement="bottom">
+                <el-tooltip :content="$t('uploadHistory.clearRecords')" placement="bottom" :show-after="1000">
                     <el-button circle type="danger" @click="clearHistory">
                         <font-awesome-icon icon="trash-alt" />
                     </el-button>
@@ -33,8 +33,8 @@
                 <div v-if="viewMode === 'grid'" class="grid-view">
                     <div v-for="item in group.items" :key="item.time" class="grid-item">
                         <div class="grid-preview">
-                            <img v-if="isImage(item.name)" :src="item.url" loading="lazy" @error="handleImageError" />
-                            <video v-else-if="isVideo(item.name)" :src="item.url" muted></video>
+                            <img v-if="isImage(item)" :src="item.url" loading="lazy" @error="handleImageError" />
+                            <video v-else-if="isVideo(item)" :src="item.url" muted></video>
                             <div v-else class="file-icon-wrapper">
                                 <font-awesome-icon icon="file" class="file-icon" />
                             </div>
@@ -63,8 +63,8 @@
                 <div v-else class="list-view">
                     <div v-for="item in group.items" :key="item.time" class="list-item">
                         <div class="list-preview">
-                            <img v-if="isImage(item.name)" :src="item.url" loading="lazy" @error="handleImageError" />
-                            <video v-else-if="isVideo(item.name)" :src="item.url" muted></video>
+                            <img v-if="isImage(item)" :src="item.url" loading="lazy" @error="handleImageError" />
+                            <video v-else-if="isVideo(item)" :src="item.url" muted></video>
                             <div v-else class="file-icon-wrapper-small">
                                 <font-awesome-icon icon="file" />
                             </div>
@@ -95,21 +95,23 @@
             <div v-if="hasMore" class="load-more-container">
                 <div v-if="loadingMore" class="loading-indicator">
                     <font-awesome-icon icon="spinner" spin />
-                    <span>加载中...</span>
+                    <span>{{ $t('uploadHistory.loading') }}</span>
                 </div>
-                <div v-else class="load-more-hint">下拉加载更多</div>
+                <div v-else class="load-more-hint">{{ $t('uploadHistory.pullToLoadMore') }}</div>
             </div>
-            <div v-else-if="historyList.length > 0" class="no-more-hint">没有更多记录了</div>
+            <div v-else-if="historyList.length > 0" class="no-more-hint">{{ $t('uploadHistory.noMoreRecords') }}</div>
         </div>
         
         <div v-else class="empty-state">
             <font-awesome-icon icon="history" class="empty-icon" />
-            <p>暂无上传记录</p>
+            <p>{{ $t('uploadHistory.emptyHistory') }}</p>
         </div>
     </div>
 </template>
 
 <script>
+import { isImageFile, isVideoFile } from '@/utils/mimeTypes'
+
 export default {
     name: 'UploadHistory',
     props: {
@@ -216,9 +218,9 @@ export default {
             localStorage.setItem('historyViewMode', this.viewMode)
         },
         clearHistory() {
-            this.$confirm('确定要清空所有上传记录吗？', '提示', {
-                confirmButtonText: '确定',
-                cancelButtonText: '取消',
+            this.$confirm(this.$t('uploadHistory.clearConfirmMessage'), this.$t('uploadHistory.clearConfirmTitle'), {
+                confirmButtonText: this.$t('uploadHistory.clearConfirmOk'),
+                cancelButtonText: this.$t('uploadHistory.clearConfirmCancel'),
                 type: 'warning'
             }).then(() => {
                 this.historyList = []
@@ -226,13 +228,13 @@ export default {
                 this.totalCount = 0
                 this.currentPage = 0
                 localStorage.removeItem('uploadHistory')
-                this.$message.success('记录已清空')
+                this.$message.success(this.$t('uploadHistory.recordsCleared'))
             }).catch(() => {})
         },
         deleteItem(item) {
-            this.$confirm('确定要删除这条记录吗？', '提示', {
-                confirmButtonText: '确定',
-                cancelButtonText: '取消',
+            this.$confirm(this.$t('uploadHistory.deleteConfirmMessage'), this.$t('uploadHistory.clearConfirmTitle'), {
+                confirmButtonText: this.$t('uploadHistory.clearConfirmOk'),
+                cancelButtonText: this.$t('uploadHistory.clearConfirmCancel'),
                 type: 'warning'
             }).then(() => {
                 // Remove from lists
@@ -243,25 +245,14 @@ export default {
                 // Update localStorage
                 try {
                     localStorage.setItem('uploadHistory', JSON.stringify(this.allHistory))
-                    this.$message.success('记录已删除')
+                    this.$message.success(this.$t('uploadHistory.recordDeleted'))
                 } catch (e) {
                     console.error('Failed to update history', e)
                 }
             }).catch(() => {})
         },
-        isImage(fileName) {
-            const imageExtensions = [
-                'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg', 'tiff', 'ico', 'avif', 'heic',
-                'jfif', 'pjpeg', 'pjp'
-            ];
-            const extension = fileName ? fileName.split('.').pop().toLowerCase() : '';
-            return imageExtensions.includes(extension);
-        },
-        isVideo(fileName) {
-            const videoExtensions = ['mp4', 'webm', 'ogg', 'mkv'];
-            const extension = fileName ? fileName.split('.').pop().toLowerCase() : '';
-            return videoExtensions.includes(extension);
-        },
+        isImage: isImageFile,
+        isVideo: isVideoFile,
         formatTime(timestamp) {
             const date = new Date(timestamp)
             const year = date.getFullYear()
@@ -274,9 +265,9 @@ export default {
         },
         copyLink(url) {
             navigator.clipboard.writeText(url).then(() => {
-                this.$message.success('链接已复制')
+                this.$message.success(this.$t('uploadHistory.linkCopied'))
             }).catch(() => {
-                this.$message.error('复制失败')
+                this.$message.error(this.$t('uploadHistory.copyFailed'))
             })
         },
         openLink(url) {
@@ -316,7 +307,6 @@ export default {
     left: 0;
     width: 100%;
     height: 100%;
-    backdrop-filter: blur(20px);
     background: var(--admin-container-bg-color);
     z-index: -1;
     /* 强制创建独立的合成层，提升渲染稳定性 */
@@ -368,7 +358,6 @@ export default {
 .header-right .el-button {
     background-color: var(--toolbar-button-bg-color);
     box-shadow: var(--toolbar-button-shadow);
-    backdrop-filter: blur(10px);
     border: none;
     color: var(--theme-toggle-color);
     transition: all 0.3s ease;
@@ -380,7 +369,7 @@ export default {
 }
 
 .header-right .el-button.el-button--danger {
-    background: linear-gradient(135deg, #ff6b6b, #ee5a5a);
+    background: #DC2626;
     color: #fff;
 }
 
@@ -403,12 +392,10 @@ export default {
     overflow: hidden;
     box-shadow: var(--toolbar-button-shadow);
     transition: transform 0.3s ease, box-shadow 0.3s ease;
-    border: none;
-    backdrop-filter: blur(10px);
+    border: 1px solid var(--glass-border);
 }
 
 .grid-item:hover {
-    transform: translateY(-5px);
     box-shadow: var(--toolbar-button-shadow-hover);
 }
 
@@ -457,10 +444,6 @@ export default {
     gap: 15px;
 }
 
-.grid-actions .el-button {
-    backdrop-filter: blur(10px);
-}
-
 .grid-info {
     padding: 12px;
 }
@@ -495,8 +478,7 @@ export default {
     background: var(--toolbar-button-bg-color);
     border-radius: 12px;
     box-shadow: var(--toolbar-button-shadow);
-    backdrop-filter: blur(10px);
-    border: none;
+    border: 1px solid var(--glass-border);
     transition: all 0.3s ease;
 }
 
@@ -556,10 +538,6 @@ export default {
     gap: 8px;
 }
 
-.list-actions .el-button {
-    backdrop-filter: blur(10px);
-}
-
 .empty-state {
     flex: 1;
     display: flex;
@@ -603,6 +581,10 @@ export default {
     color: var(--el-color-primary);
 }
 
+html.dark .action-btn-view:hover {
+    color: var(--primary-color-accent);
+}
+
 .history-group {
     position: relative;
     padding-left: 30px;
@@ -629,7 +611,7 @@ export default {
     height: 14px;
     border-radius: 50%;
     background: var(--el-upload-dragger-uniform-color);
-    box-shadow: 0 0 10px var(--el-upload-dragger-uniform-color);
+    box-shadow: none;
     z-index: 2;
     box-sizing: border-box;
 }

@@ -1,8 +1,11 @@
-import { fetchSecurityConfig, fetchOthersConfig } from "../utils/sysConfig";
+import { fetchSecurityConfig } from "../utils/sysConfig";
 import { purgeCFCache, purgeRandomFileListCache, purgePublicFileListCache } from "../utils/purgeCache";
 import { addFileToIndex } from "../utils/indexManager.js";
 import { getDatabase } from '../utils/databaseAdapter.js';
-import { generateAIFilenameWithRetry } from '../utils/aiNaming.js';
+import { resolveFileExt } from '../utils/mimeTypes.js';
+import { isUploadFormatAllowed } from '../utils/uploadFormat.js';
+import { autoTagUploadedFile } from '../utils/ai/uploadTags.js';
+export { isExtValid, resolveFileExt } from '../utils/mimeTypes.js';
 
 // 统一的响应创建函数
 export function createResponse(body, options = {}) {
@@ -22,6 +25,23 @@ export function createResponse(body, options = {}) {
     });
 }
 
+// 普通上传和分块合并共用成功响应格式，默认保留数组形式。
+export function createUploadResponse(context, results) {
+    results = results.map(item => item?.src ? { ...item, url: item.src.startsWith('/') ? context.url.origin + item.src : item.src } : item);
+    const body = context.url.searchParams.get('responseFormat') === 'object' ? results[0] : results;
+    return createResponse(JSON.stringify(body), {
+        headers: { 'Content-Type': 'application/json' }
+    });
+}
+
+export function checkUploadFormat(fileName, uploadConfig) {
+    if (isUploadFormatAllowed(fileName, uploadConfig?.fileFormat)) return null;
+    return createResponse(JSON.stringify({
+        code: 'UPLOAD_FORMAT_NOT_ALLOWED',
+        error: 'This file format is not allowed for upload',
+    }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+}
+
 // 生成短链接
 export function generateShortId(length = 8) {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -32,35 +52,82 @@ export function generateShortId(length = 8) {
     return result;
 }
 
+const UNKNOWN_IP_ADDRESS = '未知';
+
 // 获取IP地址
-export async function getIPAddress(ip) {
-    let address = '未知';
+export async function getIPAddress(env, ip, securityConfig = null) {
+    if (!env || !ip) return UNKNOWN_IP_ADDRESS;
+
     try {
-        const ipInfo = await fetch(`https://apimobile.meituan.com/locate/v2/ip/loc?rgeo=true&ip=${ip}`);
-        const ipData = await ipInfo.json();
+        const config = securityConfig || await fetchSecurityConfig(env);
+        const ipQuery = config?.upload?.ipQuery;
 
-        if (ipInfo.ok && ipData.data) {
-            const lng = ipData.data?.lng || 0;
-            const lat = ipData.data?.lat || 0;
-
-            // 读取具体地址
-            const addressInfo = await fetch(`https://apimobile.meituan.com/group/v1/city/latlng/${lat},${lng}?tag=0`);
-            const addressData = await addressInfo.json();
-
-            if (addressInfo.ok && addressData.data) {
-                // 根据各字段是否存在，拼接地址
-                address = [
-                    addressData.data.detail,
-                    addressData.data.city,
-                    addressData.data.province,
-                    addressData.data.country
-                ].filter(Boolean).join(', ');
-            }
+        if (!ipQuery?.enabled || ipQuery.channel !== 'customApi') {
+            return UNKNOWN_IP_ADDRESS;
         }
+
+        const customApi = ipQuery.customApi || {};
+        if (!customApi.url) {
+            return UNKNOWN_IP_ADDRESS;
+        }
+
+        const responseFields = Array.isArray(customApi.responseFields)
+            ? customApi.responseFields
+                .map(field => typeof field === 'string' ? field : field?.path || '')
+                .filter(Boolean)
+            : [];
+        if (responseFields.length === 0) {
+            return UNKNOWN_IP_ADDRESS;
+        }
+
+        const replaceIpPlaceholder = value => String(value ?? '').replace(/\{ip\}/g, ip);
+        const queryUrl = new URL(replaceIpPlaceholder(customApi.url));
+        const paramList = Array.isArray(customApi.params) ? customApi.params : [];
+        for (const param of paramList) {
+            const key = replaceIpPlaceholder(param?.key || '');
+            if (!key) continue;
+            queryUrl.searchParams.append(key, replaceIpPlaceholder(param?.value || ''));
+        }
+
+        const response = await fetch(queryUrl.toString());
+        if (!response.ok) {
+            return UNKNOWN_IP_ADDRESS;
+        }
+
+        const data = JSON.parse((await response.text()).trim());
+        const formatValue = value => {
+            if (Array.isArray(value)) {
+                return value.map(formatValue).filter(Boolean).join(', ');
+            }
+            if (typeof value === 'object' && value !== null) {
+                return JSON.stringify(value);
+            }
+            return String(value ?? '').trim();
+        };
+
+        const address = responseFields
+            .map(path => {
+                const value = String(path)
+                    .replace(/\[(\d+)\]/g, '.$1')
+                    .split('.')
+                    .map(segment => segment.trim())
+                    .filter(Boolean)
+                    .reduce((current, segment) => {
+                        if (current === undefined || current === null) return undefined;
+                        return current[segment];
+                    }, data);
+
+                if (value === undefined || value === null || value === '') return '';
+                return formatValue(value);
+            })
+            .filter(Boolean)
+            .join('，');
+
+        return address || UNKNOWN_IP_ADDRESS;
     } catch (error) {
         console.error('Error fetching IP address:', error);
+        return UNKNOWN_IP_ADDRESS;
     }
-    return address;
 }
 
 // 处理文件名中的特殊字符
@@ -124,36 +191,6 @@ export function sanitizeUploadFolder(folder) {
 
     return sanitizedSegments.join('/');
 }
-
-// 检查文件扩展名是否有效
-export function isExtValid(fileExt) {
-    return ['jpeg', 'jpg', 'png', 'gif', 'webp',
-        'mp4', 'mp3', 'ogg',
-        'mp3', 'wav', 'flac', 'aac', 'opus',
-        'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'pdf',
-        'txt', 'md', 'json', 'xml', 'html', 'css', 'js', 'ts', 'go', 'java', 'php', 'py', 'rb', 'sh', 'bat', 'cmd', 'ps1', 'psm1', 'psd', 'ai', 'sketch', 'fig', 'svg', 'eps', 'zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'apk', 'exe', 'msi', 'dmg', 'iso', 'torrent', 'webp', 'ico', 'svg', 'ttf', 'otf', 'woff', 'woff2', 'eot', 'apk', 'crx', 'xpi', 'deb', 'rpm', 'jar', 'war', 'ear', 'img', 'iso', 'vdi', 'ova', 'ovf', 'qcow2', 'vmdk', 'vhd', 'vhdx', 'pvm', 'dsk', 'hdd', 'bin', 'cue', 'mds', 'mdf', 'nrg', 'ccd', 'cif', 'c2d', 'daa', 'b6t', 'b5t', 'bwt', 'isz', 'isz', 'cdi', 'flp', 'uif', 'xdi', 'sdi'
-    ].includes(fileExt);
-}
-/**
- * 从文件名和文件类型中解析出有效的文件扩展名
- * @param {string} fileName - 文件名
- * @param {string} fileType - MIME 类型，如 'image/png'
- * @returns {string} 文件扩展名
- */
-export function resolveFileExt(fileName, fileType = 'application/octet-stream') {
-    let fileExt = fileName.split('.').pop();
-    if (fileExt && fileExt !== fileName && isExtValid(fileExt)) {
-        return fileExt;
-    }
-    // 文件名中无有效扩展名，尝试从 MIME 类型中提取
-    const typePart = fileType.split('/').pop();
-    if (typePart && typePart !== fileType) {
-        return typePart;
-    }
-    return 'bin';
-}
-
-
 
 /**
  * 从图片文件头部提取尺寸信息
@@ -350,6 +387,9 @@ export async function endUpload(context, fileId, metadata) {
 
     // 更新文件索引（索引更新时会自动计算容量统计）
     await addFileToIndex(context, fileId, metadata);
+
+    // 自动标签属于上传后的后台增强任务，任何失败都不得改变上传结果。
+    await autoTagUploadedFile(context, fileId, metadata);
 }
 
 // 从 request 中解析 ip 地址
@@ -387,20 +427,15 @@ export async function isBlockedUploadIp(env, uploadIp) {
 }
 
 // 构建唯一文件ID
-export async function buildUniqueFileId(context, fileName, fileType = 'application/octet-stream', imageBuffer = null) {
+export async function buildUniqueFileId(context, fileName, fileType = 'application/octet-stream', naming = {}) {
     const { env, url } = context;
     const db = getDatabase(env);
 
     const fileExt = resolveFileExt(fileName, fileType);
 
-    const nameType = url.searchParams.get('uploadNameType') || 'default';
-
-    // ===== 新增：AI 命名模式 =====
-    if (nameType === 'ai') {
-        return await buildAIBasedFileId(context, fileName, fileType, imageBuffer);
-    }
-
-    const uploadFolder = url.searchParams.get('uploadFolder') || '';
+    const nameType = naming.type || url.searchParams.get('uploadNameType') || 'default';
+    if (naming.stem) fileName = naming.stem + '.' + fileExt;
+    const uploadFolder = naming.folder ?? url.searchParams.get('uploadFolder') ?? '';
     // 对上传路径进行安全处理
     const normalizedFolder = sanitizeUploadFolder(uploadFolder);
 
@@ -488,102 +523,4 @@ export function selectConsistentChannel(channels, uploadId, loadBalanceEnabled) 
 
     const index = Math.abs(hash) % channels.length;
     return channels[index];
-}
-
-/**
- * AI 智能命名模式
- * @param {Object} context - 上下文对象
- * @param {string} fileName - 原始文件名
- * @param {string} fileType - 文件 MIME 类型
- * @param {ArrayBuffer} imageBuffer - 图片 ArrayBuffer（可选，如果已提取）
- * @returns {Promise<string>} 文件 ID
- */
-async function buildAIBasedFileId(context, fileName, fileType, imageBuffer = null) {
-    const { env, url, request } = context;
-    const db = getDatabase(env);
-
-    // 1. 读取配置
-    const othersConfig = await fetchOthersConfig(env);
-    const aiConfig = othersConfig.aiNaming;
-
-    // 2. 检查是否启用
-    if (!aiConfig || !aiConfig.enabled) {
-        console.log('[AI Naming] Disabled, fallback to default naming');
-        return await buildFallbackFileId(context, fileName, fileType, aiConfig?.fallbackNameType || 'default');
-    }
-
-    // 3. 检查是否为图片文件
-    if (!fileType.startsWith('image/')) {
-        console.log('[AI Naming] Not an image file, fallback to default');
-        return await buildFallbackFileId(context, fileName, fileType, aiConfig.fallbackNameType);
-    }
-
-    // 4. 检查图片 ArrayBuffer
-    if (!imageBuffer) {
-        console.error('[AI Naming] No image buffer provided');
-        return await buildFallbackFileId(context, fileName, fileType, aiConfig.fallbackNameType);
-    }
-
-    // 5. 调用 AI 生成文件名
-    const aiName = await generateAIFilenameWithRetry(imageBuffer, fileType, env, aiConfig);
-
-    if (!aiName) {
-        console.log('[AI Naming] Failed, fallback to', aiConfig.fallbackNameType);
-        return await buildFallbackFileId(context, fileName, fileType, aiConfig.fallbackNameType);
-    }
-
-    // 6. 构建最终文件 ID
-    // 安全获取扩展名：若文件名含 '.' 且 '.' 不在首位，才取后缀；否则从 fileType 推断
-    const _dotIdx = fileName.lastIndexOf('.');
-    const fileExt = (_dotIdx > 0 ? fileName.slice(_dotIdx + 1) : null) || fileType.split('/').pop() || 'jpg';
-    const uploadFolder = url.searchParams.get('uploadFolder') || '';
-    const normalizedFolder = uploadFolder
-        .replace(/^\/+/, '')
-        .replace(/\/{2,}/g, '/')
-        .replace(/\/$/, '');
-
-    const baseId = normalizedFolder
-        ? `${normalizedFolder}/${aiName}.${fileExt}`
-        : `${aiName}.${fileExt}`;
-
-    // 7. 检查重复（添加编号）
-    if (await db.get(baseId) === null) {
-        console.log(`[AI Naming] Generated unique ID: ${baseId}`);
-        return baseId;
-    }
-
-    let counter = 1;
-    while (counter <= 1000) {
-        const duplicateId = normalizedFolder
-            ? `${normalizedFolder}/${aiName}-${counter}.${fileExt}`
-            : `${aiName}-${counter}.${fileExt}`;
-
-        if (await db.get(duplicateId) === null) {
-            console.log(`[AI Naming] Generated unique ID with counter: ${duplicateId}`);
-            return duplicateId;
-        }
-        counter++;
-    }
-
-    throw new Error('Failed to generate unique AI-based filename after 1000 attempts');
-}
-
-/**
- * 降级到其他命名方式
- * @param {Object} context - 上下文对象
- * @param {string} fileName - 原始文件名
- * @param {string} fileType - 文件 MIME 类型
- * @param {string} fallbackType - 降级使用的命名方式
- * @returns {Promise<string>} 文件 ID
- */
-async function buildFallbackFileId(context, fileName, fileType, fallbackType) {
-    const { url } = context;
-
-    // 修改 URL 参数，使用降级命名方式
-    const newUrl = new URL(url);
-    newUrl.searchParams.set('uploadNameType', fallbackType);
-
-    // 递归调用 buildUniqueFileId，但使用新的 nameType
-    const newContext = { ...context, url: newUrl };
-    return await buildUniqueFileId(newContext, fileName, fileType);
 }

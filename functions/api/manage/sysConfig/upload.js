@@ -1,4 +1,8 @@
+import { normalizeFileExpiryConfig, validateFileExpiryConfig } from '../../../utils/fileExpiryHelpers.js';
+import { normalizeUploadFormatConfig, validateUploadFormatConfig } from '../../../utils/uploadFormat.js';
 import { getDatabase } from '../../../utils/databaseAdapter.js';
+import { normalizeWebDAVHeaders } from '../../../utils/storage/webdavAPI.js';
+import { normalizeS3UserAgent } from '../../../utils/storage/s3Client.js';
 
 export async function onRequest(context) {
     // 上传设置相关，GET方法读取设置，POST方法保存设置
@@ -28,6 +32,25 @@ export async function onRequest(context) {
     if (request.method === 'POST') {
         const body = await request.json()
         const settings = body
+        const oldSettings = await getUploadConfig(db, env);
+        const fileExpiry = validateFileExpiryConfig(settings.fileExpiry ?? oldSettings.fileExpiry);
+        if (fileExpiry.error) {
+            return new Response(fileExpiry.error, { status: 400 });
+        }
+        settings.fileExpiry = { ...fileExpiry.config, fixed: false };
+        const fileFormat = validateUploadFormatConfig(settings.fileFormat ?? oldSettings.fileFormat);
+        if (fileFormat.error) {
+            return new Response(fileFormat.error, { status: 400 });
+        }
+        settings.fileFormat = fileFormat.config;
+
+        try {
+            for (const channel of settings.s3?.channels || []) {
+                channel.userAgent = normalizeS3UserAgent(channel.userAgent);
+            }
+        } catch (error) {
+            return new Response(error.message, { status: 400 });
+        }
 
         // 写入数据库
         await db.put('manage@sysConfig@upload', JSON.stringify(settings))
@@ -97,7 +120,7 @@ export async function getUploadConfig(db, env) {
     if (env.img_r2) {
         cfr2Channels.push({
             id: 1,
-            name: 'R2_env',
+            name: env.IMGBED_PREVIEW_KV === '1' ? 'Preview KV' : 'R2_env',
             type: 'cfr2',
             savePath: 'environment variable',
             publicUrl: env.R2PublicUrl,
@@ -147,6 +170,7 @@ export async function getUploadConfig(db, env) {
             endpoint: env.S3_ENDPOINT,
             pathStyle: env.S3_PATH_STYLE === 'true',
             cdnDomain: env.S3_CDN_DOMAIN || '',  // 可选的 CDN 域名
+            userAgent: env.S3_USER_AGENT || '',
             enabled: true,
             fixed: true,
         })
@@ -159,12 +183,14 @@ export async function getUploadConfig(db, env) {
                 s3Channels[0].enabled = s.enabled
                 s3Channels[0].quota = s.quota  // 保留容量限制配置
                 s3Channels[0].cdnDomain = s.cdnDomain  // 保留 CDN 域名配置
+                s3Channels[0].userAgent = s.userAgent ?? s3Channels[0].userAgent
             }
 
             continue
         }
         // id自增
         s.id = s3Channels.length + 1
+        s.userAgent = s.userAgent || ''
         s3Channels.push(s)
     }
 
@@ -264,11 +290,66 @@ export async function getUploadConfig(db, env) {
     huggingface.loadBalance = huggingfaceLoadBalance
 
 
+    // =====================读取 WebDAV 渠道配置=====================
+    const webdav = {}
+    const webdavChannels = []
+    webdav.channels = webdavChannels
+
+    // 从环境变量读取 WebDAV 配置
+    if (env.WEBDAV_BASE_URL) {
+        webdavChannels.push({
+            id: 1,
+            name: 'WebDAV_env',
+            type: 'webdav',
+            savePath: 'environment variable',
+            baseUrl: env.WEBDAV_BASE_URL,
+            username: env.WEBDAV_USERNAME || '',
+            password: env.WEBDAV_PASSWORD || '',
+            publicUrl: env.WEBDAV_PUBLIC_URL || '',
+            headers: normalizeWebDAVHeaders(env.WEBDAV_HEADERS || {}),
+            createDirectory: env.WEBDAV_CREATE_DIRECTORY !== 'false',
+            enabled: true,
+            fixed: true,
+        })
+    }
+
+    for (const wd of settingsKV.webdav?.channels || []) {
+        // 如果 savePath 是 environment variable，修改可变参数
+        if (wd.savePath === 'environment variable') {
+            // 如果环境变量未删除，进行覆盖操作
+            if (webdavChannels[0]) {
+                webdavChannels[0].enabled = wd.enabled
+                webdavChannels[0].publicUrl = wd.publicUrl || webdavChannels[0].publicUrl
+                webdavChannels[0].headers = normalizeWebDAVHeaders(wd.headers || webdavChannels[0].headers)
+                webdavChannels[0].createDirectory = wd.createDirectory !== false
+                webdavChannels[0].quota = wd.quota
+            }
+            continue
+        }
+        // id 自增
+        wd.id = webdavChannels.length + 1
+        wd.headers = normalizeWebDAVHeaders(wd.headers || {})
+        wd.createDirectory = wd.createDirectory !== false
+        webdavChannels.push(wd)
+    }
+
+    // 负载均衡
+    const webdavLoadBalance = settingsKV.webdav?.loadBalance || {
+        enabled: false,
+        channels: [],
+    }
+    webdav.loadBalance = webdavLoadBalance
+
+
     settings.telegram = telegram
     settings.cfr2 = cfr2
     settings.s3 = s3
     settings.discord = discord
     settings.huggingface = huggingface
+    settings.webdav = webdav
+
+    settings.fileExpiry = { ...normalizeFileExpiryConfig(settingsKV.fileExpiry), fixed: false };
+    settings.fileFormat = normalizeUploadFormatConfig(settingsKV.fileFormat);
 
     return settings;
 }

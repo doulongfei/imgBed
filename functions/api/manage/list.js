@@ -3,6 +3,8 @@ import {
     getIndexInfo, getIndexStorageStats
 } from '../../utils/indexManager.js';
 import { getDatabase } from '../../utils/databaseAdapter.js';
+import { createMetadataViewContext, serializeFileRecordForManagement } from '../../utils/metadata/metadataView.js';
+import { maybeCleanupExpiredFiles } from '../../utils/fileExpiryService.js';
 
 // CORS 跨域响应头
 const corsHeaders = {
@@ -15,6 +17,9 @@ const corsHeaders = {
 export async function onRequest(context) {
     const { request, waitUntil } = context;
     const url = new URL(request.url);
+
+    // 管理端打开文件列表时顺带清理一批到期文件（Pages 没有定时任务，依靠它和手动清理）
+    maybeCleanupExpiredFiles(context);
 
     // 解析查询参数
     let start = parseInt(url.searchParams.get('start'), 10) || 0;
@@ -102,7 +107,13 @@ export async function onRequest(context) {
 
         // 特殊操作：获取索引信息
         if (action === 'info') {
-            const info = await getIndexInfo(context);
+            const info = await getIndexInfo(context, {
+                timezoneOffset: url.searchParams.get('timezoneOffset'),
+                maxPoints: url.searchParams.get('trendMaxPoints'),
+                seriesLimit: url.searchParams.get('trendSeriesLimit'),
+                startDate: url.searchParams.get('trendStartDate'),
+                endDate: url.searchParams.get('trendEndDate')
+            });
             return new Response(JSON.stringify(info), {
                 headers: { "Content-Type": "application/json", ...corsHeaders }
             });
@@ -167,11 +178,13 @@ export async function onRequest(context) {
             });
         }
 
+        const db = getDatabase(context.env);
+        const metadataViewContext = await createMetadataViewContext(db, context.env);
+
         // 转换文件格式
-        const compatibleFiles = result.files.map(file => ({
-            name: file.id,
-            metadata: file.metadata
-        }));
+        const compatibleFiles = await Promise.all(
+            result.files.map(file => serializeFileRecordForManagement(db, context.env, file, metadataViewContext))
+        );
 
         return new Response(JSON.stringify({
             files: compatibleFiles,
@@ -204,6 +217,7 @@ async function getAllFileRecords(env, dir) {
 
     try {
         const db = getDatabase(env);
+        const metadataViewContext = await createMetadataViewContext(db, env);
 
         while (true) {
             const response = await db.list({
@@ -231,7 +245,7 @@ async function getAllFileRecords(env, dir) {
                     continue;
                 }
 
-                allRecords.push(item);
+                allRecords.push(await serializeFileRecordForManagement(db, env, item, metadataViewContext));
             }
 
             if (!cursor) break;

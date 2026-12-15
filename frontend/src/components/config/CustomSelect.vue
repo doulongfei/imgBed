@@ -16,7 +16,8 @@
                     @click="selectOption(option.value)"
                 >
                     <slot name="option" :option="option">
-                        <font-awesome-icon v-if="option.icon" :icon="option.icon" class="option-icon"/>
+                        <ChannelIcon v-if="option.channelType" :type="option.channelType" :class="['option-icon', option.iconClass]"/>
+                        <font-awesome-icon v-else-if="option.icon" :icon="option.icon" :class="['option-icon', option.iconClass]"/>
                         <span>{{ option.label }}</span>
                     </slot>
                 </div>
@@ -26,8 +27,13 @@
 </template>
 
 <script>
+import ChannelIcon from '@/components/icons/ChannelIcon.vue';
+
 export default {
     name: 'CustomSelect',
+    components: {
+        ChannelIcon
+    },
     props: {
         modelValue: {
             type: [String, Number],
@@ -36,11 +42,11 @@ export default {
         options: {
             type: Array,
             required: true,
-            // 格式: [{ value: '', label: '', icon?: '' }]
+            // 格式: [{ value: '', label: '', icon?: '', iconClass?: '', channelType?: '' }]
         },
         placeholder: {
             type: String,
-            default: '请选择'
+            default: ''
         },
         width: {
             type: String,
@@ -54,9 +60,12 @@ export default {
         };
     },
     computed: {
+        resolvedPlaceholder() {
+            return this.placeholder || this.$t('common.select');
+        },
         displayLabel() {
             const selected = this.options.find(opt => opt.value === this.modelValue);
-            return selected ? selected.label : this.placeholder;
+            return selected ? selected.label : this.resolvedPlaceholder;
         }
     },
     mounted() {
@@ -94,16 +103,24 @@ export default {
     justify-content: space-between;
     height: 32px;
     padding: 0 12px;
-    background: var(--el-bg-color);
-    border: 1px solid var(--el-border-color);
+    background: color-mix(in srgb, var(--el-fill-color-blank) 72%, transparent);
+    border: 1px solid var(--glass-border);
     border-radius: 8px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
     box-sizing: border-box;
+}
+html.dark .custom-select-trigger {
+    background: color-mix(in srgb, var(--el-bg-color) 75%, transparent);
 }
 
 .custom-select-trigger:hover {
-    border-color: var(--el-color-primary-light-5);
+    background: color-mix(in srgb, var(--el-fill-color-blank) 85%, transparent);
+    border-color: var(--glass-border-hover);
+}
+html.dark .custom-select-trigger:hover {
+    background: color-mix(in srgb, var(--el-bg-color) 88%, transparent);
+    border-color: var(--glass-border-hover);
 }
 
 .custom-select.is-open .custom-select-trigger {
@@ -139,33 +156,45 @@ export default {
     top: calc(100% + 4px);
     left: 0;
     width: 100%;
-    background: var(--el-bg-color-overlay);
-    border: 1px solid var(--el-border-color-light);
+    box-sizing: border-box;
+    padding: 4px;
+    background: var(--popper-bg-color);
+    border: 1px solid var(--glass-border);
     border-radius: 8px;
-    box-shadow: var(--el-box-shadow-light);
+    box-shadow: var(--popper-shadow);
     z-index: 2000;
-    overflow: hidden;
+    max-height: 280px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .custom-select-option {
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 34px;
+    min-height: 34px;
     padding: 0 12px;
+    border-radius: 6px;
+    background: transparent;
     font-size: 14px;
     color: var(--el-text-color-regular);
     cursor: pointer;
-    transition: background 0.2s ease;
-}
-
-.custom-select-option:hover {
-    background: var(--el-fill-color-light);
+    transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .custom-select-option.is-selected {
-    color: var(--el-color-primary);
-    font-weight: 500;
+    color: var(--primary-color-accent);
+    font-weight: 600;
+}
+
+.custom-select-option:hover {
+    background-color: color-mix(in srgb, var(--el-text-color-primary) 10%, transparent);
+    color: var(--el-text-color-primary);
+}
+html.dark .custom-select-option:hover {
+    background-color: color-mix(in srgb, var(--el-text-color-primary) 8%, transparent);
+    color: var(--el-text-color-primary);
 }
 
 .option-icon {

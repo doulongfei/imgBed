@@ -1,10 +1,34 @@
 <template>
-  <router-view/>
+  <el-config-provider :locale="elementLocale">
+    <div v-if="userConfig?.previewKV" class="kv-preview-note" role="status">{{ $t('sysAI.preview') }}</div>
+    <router-view/>
+    <el-dialog
+      v-model="adminAuthWarningVisible"
+      :title="$t('adminAuthWarning.title')"
+      :width="'min(480px, 90vw)'"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+    >
+      <el-alert
+        :title="$t('adminAuthWarning.message')"
+        type="warning"
+        show-icon
+        :closable="false"
+        class="admin-auth-warning-message"
+      />
+      <template #footer>
+        <el-button @click="openSecuritySettings">{{ $t('adminAuthWarning.configure') }}</el-button>
+        <el-button type="primary" @click="$store.commit('dismissAdminAuthWarning')">{{ $t('adminAuthWarning.close') }}</el-button>
+      </template>
+    </el-dialog>
+  </el-config-provider>
 </template>
 
 <script>
 import { mapGetters } from 'vuex'
 import { OverlayScrollbars } from 'overlayscrollbars'
+import zhCnLocale from 'element-plus/es/locale/lang/zh-cn'
+import enLocale from 'element-plus/es/locale/lang/en'
 
 export default {
   data() {
@@ -14,12 +38,24 @@ export default {
     }
   },
   computed: {
-    ...mapGetters(['userConfig', 'useDarkMode'])
+    adminAuthWarningVisible: {
+      get() { return this.$store.state.adminAuthWarningVisible },
+      set(value) { if (!value) this.$store.commit('dismissAdminAuthWarning') }
+    },
+    ...mapGetters(['userConfig', 'useDarkMode']),
+    elementLocale() {
+      return this.$i18n.locale === 'zh-CN' ? zhCnLocale : enLocale
+    }
   },
   mounted() {
     // 初始化 OverlayScrollbars 悬浮滚动条
     this.$nextTick(() => {
-      this.initOverlayScrollbars()
+      const initScrollbars = () => this.initOverlayScrollbars()
+      if (window.__siteEntry) {
+        window.__siteEntry.preserveAnimations(initScrollbars)
+      } else {
+        initScrollbars()
+      }
       this.setupImageViewerObserver()
     })
   },
@@ -32,6 +68,10 @@ export default {
   watch: {
   },
   methods: {
+    openSecuritySettings() {
+      this.$store.commit('dismissAdminAuthWarning')
+      this.$router.push('/systemConfig#security')
+    },
     initOverlayScrollbars() {
       try {
         // 检查是否已经初始化
@@ -86,3 +126,26 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+.admin-auth-warning-message {
+  text-align: left;
+  border: 1px solid var(--el-color-warning-light-5);
+  background-color: var(--el-color-warning-light-9);
+  padding: 16px;
+}
+.admin-auth-warning-message :deep(.el-alert__title) {
+  text-align: left;
+  font-size: 15px;
+  line-height: 1.7;
+}
+</style>
+
+<style scoped>
+.kv-preview-note {
+  position: fixed; z-index: 1900; left: 50%; bottom: 8px; transform: translateX(-50%);
+  width: max-content; max-width: 88vw; text-align: center; pointer-events: none;
+  color: #fff; background: #23496ee8; border-radius: 12px; padding: 4px 12px;
+  font-size: 12px; line-height: 1.4; box-shadow: 0 2px 8px #0002;
+}
+</style>

@@ -2,7 +2,7 @@
     <BaseLogin
         :title="loginTitle"
         :fields="loginFields"
-        submit-text="登录"
+        :submit-text="$t('login.submit')"
         background-key="loginBkImg"
         :is-admin="false"
         :loading="isLoading"
@@ -11,7 +11,6 @@
 </template>
 
 <script>
-import cookies from 'vue-cookies'
 import axios from '@/utils/axios'
 import { mapGetters } from 'vuex'
 import BaseLogin from '@/components/BaseLogin.vue'
@@ -20,57 +19,74 @@ export default {
     data() {
         return {
             isLoading: false,
-            loginFields: [
-                {
-                    key: 'password',
-                    label: '密码',
-                    placeholder: '请输入认证码',
-                    type: 'password',
-                    showPassword: true,
-                    icon: 'Lock'
-                }
-            ]
+            loginFields: []
         }
     },
     computed: {
         ...mapGetters(['userConfig']),
-        ownerName() {
-            return this.userConfig?.ownerName || 'Sanyue'
+        customOwnerName() {
+            const name = this.userConfig?.ownerName
+            return typeof name === 'string' || (typeof name === 'number' && Number.isFinite(name))
+                ? String(name).trim()
+                : ''
         },
         loginTitle() {
-            return `登录到 ${this.ownerName} 图床`
+            return this.$t(this.customOwnerName ? 'login.customTitle' : 'login.title', {
+                owner: this.customOwnerName || 'Sanyue'
+            })
         }
     },
     components: {
         BaseLogin
     },
+    created() {
+        this.updateLoginFields();
+    },
+    watch: {
+        '$i18n.locale'() {
+            this.updateLoginFields();
+        }
+    },
     methods: {
+        updateLoginFields() {
+            this.loginFields = [
+                {
+                    key: 'password',
+                    label: this.$t('login.password'),
+                    placeholder: this.$t('login.passwordPlaceholder'),
+                    type: 'password',
+                    showPassword: true,
+                    icon: 'Lock'
+                }
+            ];
+        },
         async handleLogin(formData) {
             const { password } = formData;
-            const writtenPass = password === '' ? 'unset' : password;
             
             this.isLoading = true;
             
             const minDelayPromise = new Promise(resolve => setTimeout(resolve, 500));
-            const loginPromise = axios.post('/api/login', {
+            const loginPromise = axios.post('/api/auth/login', {
                 authCode: password
+            }, {
+                withCredentials: true
             }).then(res => ({ res })).catch(err => ({ err }));
 
             try {
                 const [result] = await Promise.all([loginPromise, minDelayPromise]);
                 
                 if (result.res && result.res.status === 200) {
-                    cookies.set('authCode', writtenPass, '14d')
+                    // 会话 Token 已通过 HttpOnly Cookie 由后端设置
+                    this.$store.commit('setUserLoggedIn', true);
                     this.$router.push('/')
-                    this.$message.success('登录成功')
-                    // Keep loading true to show animation relative to redirect
+                    this.$message.success(this.$t('login.success'))
                 } else {
                     this.isLoading = false;
-                    this.$message.error('登录失败，请检查密码是否正确')
+                    this.$message.error(this.$t('login.failed'))
                 }
             } catch (err) {
                 this.isLoading = false;
-                this.$message.error('系统错误')
+                this.$message.error(this.$t('login.systemError'))
             }
         }
     }
