@@ -12,6 +12,15 @@ export async function onRequest(context) {
         }
         context.env.img_r2 = previewBucket(context.env.img_url);
     }
+    if (context.env.IMGBED_KV_LAYOUT === 'v279') {
+        // Do not fall back to unconfigured authentication during KV propagation.
+        if (context.env.IMGBED_PREVIEW_KV === '1' || !context.env.AI_CONFIG_SECRET ||
+            !await context.env.img_url?.get('manage@v279@sysConfig@security')) {
+            return new Response('Storage configuration unavailable', {
+                status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '30' },
+            });
+        }
+    }
     const runtime = context.data.serverRuntime;
     context.env.SERVER_RUNTIME = runtime === 'node' || runtime === 'worker' ? runtime : 'pages';
     return withProjectHeaders(await context.next());

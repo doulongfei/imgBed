@@ -3,6 +3,7 @@
  * 提供统一的接口，可以在KV和D1之间切换
  */
 
+import { originalKV } from './originalKV.js';
 import { D1Database } from './d1Database.js';
 import { getExpiresAt, buildExpiryMarkerKey } from './fileExpiryHelpers.js';
 
@@ -15,7 +16,7 @@ export function createDatabaseAdapter(env) {
     // 检查是否配置了数据库
     if (env.img_url && typeof env.img_url.get === 'function') {
         // 使用KV存储
-        return new KVAdapter(env.img_url);
+        return new KVAdapter(env.IMGBED_KV_LAYOUT === 'v279' ? originalKV(env.img_url) : env.img_url);
     } else if (env.img_d1 && typeof env.img_d1.prepare === 'function') {
         // 使用D1数据库
         return new D1Database(env.img_d1);
