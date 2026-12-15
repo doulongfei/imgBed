@@ -224,7 +224,22 @@ async function processFileUpload(context, formdata = null) {
     const naming = url.searchParams.get('uploadNameType') === 'ai'
         ? await chooseName(context.env, file, fileType, imageDimensions) : {};
     const fullId = await buildUniqueFileId(context, fileName, fileType, { ...naming, folder: normalizedFolder });
-    if (naming.stem) metadata.FileName = fullId.split('/').pop();
+    if (naming.stem) {
+        metadata.FileName = fullId.split('/').pop();
+        const original = fileName.split(/[\\/]/).pop();
+        if (original && original !== metadata.FileName) metadata.OriginalFileName = original;
+        if (Array.isArray(naming.tags)) {
+            metadata.Tags = naming.tags;
+            context.jointTagsHandled = true;
+        }
+        // Reserve headroom for channel-specific fields in KV metadata.
+        if (context.env.img_url) {
+            const encoder = new TextEncoder();
+            const size = () => encoder.encode(JSON.stringify(metadata)).length;
+            if (size() > 760) delete metadata.OriginalFileName;
+            while (metadata.Tags.length && size() > 760) metadata.Tags.pop();
+        }
+    }
 
     // 获得返回链接格式, default为返回/file/id, full为返回完整链接
     const returnFormat = url.searchParams.get('returnFormat') || 'default';

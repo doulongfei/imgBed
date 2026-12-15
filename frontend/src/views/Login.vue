@@ -32,7 +32,7 @@ export default {
         },
         loginTitle() {
             return this.$t(this.customOwnerName ? 'login.customTitle' : 'login.title', {
-                owner: this.customOwnerName || 'Sanyue'
+                owner: this.customOwnerName || 'lfdou'
             })
         }
     },

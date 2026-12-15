@@ -1,5 +1,5 @@
 import { getAIConfig, resolveAPIKey } from './config.js';
-import { capabilities, assemblePrompt } from './capabilities.js';
+import { capabilities, assemblePrompt, namingPrompt } from './capabilities.js';
 import { APIError } from '../apiResponse.js';
 import { callOpenAICompatible } from './providers/openaiCompatible.js';
 
@@ -14,7 +14,7 @@ export function createAIContext(env, { config, fetcher } = {}) {
             const test = capability === 'connection.test';
             const definition = capabilities[capability];
             const options = settings.capabilities[capability];
-            if (!test && (!settings.enabled || !options?.enabled)) throw new APIError('AI_DISABLED', 'AI tagging is disabled.', 503);
+            if (!test && (!settings.enabled || !options?.enabled)) throw new APIError('AI_DISABLED', 'This AI capability is disabled.', 503);
             if (!test && !definition) throw new APIError('UNSUPPORTED_CAPABILITY', 'Unsupported AI capability.');
             const model = settings.models.find(item => item.id === (modelId ?? options?.modelId));
             const provider = settings.providers.find(item => item.id === model?.providerId);
@@ -32,12 +32,19 @@ export function createAIContext(env, { config, fetcher } = {}) {
                 if (!keyPromises.has(provider.id)) keyPromises.set(provider.id, resolveAPIKey(provider, env));
                 const apiKey = await keyPromises.get(provider.id);
                 const template = test ? '' : (options?.prompt || settings.promptOverrides[definition.promptId]?.template || definition.defaultPrompt);
-                const prompt = test ? 'Reply with the word OK.' : assemblePrompt(definition, template, {
+                const naming = capability === 'image.name';
+                const tags = settings.capabilities['image.tags'];
+                const joint = naming && input.upload && options.combineTags && tags?.enabled && tags.autoTagOnUpload && tags.modelId === model.id;
+                const prompt = test ? 'Reply with the word OK.' : naming ? namingPrompt(settings, joint) : assemblePrompt(definition, template, {
                     language: options.language === 'en' ? 'English' : 'Simplified Chinese', maxTags: options.maxTags,
                     preferredTags: JSON.stringify(options.preferredTags)
                 });
                 const response = await callOpenAICompatible({ provider, model, apiKey, prompt, image: input.image, signal: controller.signal, env, fetcher });
                 const data = test ? { connected: true } : definition.parse(response.text, options);
+                if (joint) {
+                    try { data.tags = capabilities['image.tags'].parse(response.text, tags).tags; }
+                    catch { /* Keep a valid name. The ordinary upload tagger can retry separately. */ }
+                }
                 return { data, modelId: model.id, usage: response.usage, elapsedMs: Date.now() - started };
             } catch (error) {
                 if (controller.signal.aborted) throw new APIError('TIMEOUT', 'AI request timed out or was cancelled.', 504);

@@ -22,7 +22,7 @@
   const updateConfig = (config, locale, ready = false) => {
     // ownerName 对应后台的“图床名称”，siteTitle 是网页标题，只作为备用。
     // 数字也可以作为自定义名称；缓存缺失时等配置返回，避免闪现默认品牌。
-    const nextTitle = configText(config?.ownerName) || configText(config?.siteTitle) || (ready ? 'Sanyue ImgHub' : '');
+    const nextTitle = configText(config?.ownerName) || configText(config?.siteTitle) || (ready ? 'lfdou的图床' : '');
     loader.setAttribute('aria-label', `${locale === 'zh-CN' ? '正在加载' : 'Loading'}${nextTitle ? ` ${nextTitle}` : ''}`);
     if (title === nextTitle) return;
 

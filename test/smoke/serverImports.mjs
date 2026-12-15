@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 // Use the production server loader, without source rewriting or test mocks.
 // This catches extensionless imports and runtime dependencies missed by unit tests.
 const routes = [
+    ['../../functions/api/cpolar/index.js', 'onRequest'],
+    ['../../functions/api/test/index.js', 'onRequest'],
+    ['../../functions/api/vpn/index.js', 'onRequest'],
     ['../../functions/upload/index.js', 'onRequest'],
     ['../../functions/upload/chunkUpload.js', 'handleChunkUpload'],
     ['../../functions/upload/chunkMerge.js', 'handleChunkMerge'],

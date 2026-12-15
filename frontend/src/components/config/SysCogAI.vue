@@ -79,7 +79,7 @@
             </el-form>
 
             <h3 class="first-title">{{ $t('sysAI.naming') }}</h3>
-            <el-form :model="naming" label-width="120px" :disabled="saving">
+            <el-form class="naming-form" :model="naming" label-width="120px" :disabled="saving">
                 <el-form-item :label="$t('sysAI.enableNaming')">
                     <el-switch v-model="naming.enabled" />
                     <div class="naming-help">{{ $t('sysAI.namingHint') }}</div>
@@ -89,12 +89,27 @@
                         <el-option v-for="m in visionModels" :key="m.id" :label="m.model + ' · ' + providerName(m.providerId)" :value="m.id" :disabled="!isModelAvailable(m)" />
                     </el-select>
                 </el-form-item>
-                <el-form-item :label="$t('sysAI.namePrompt')">
+                <el-form-item :label="$t('sysAI.nameLanguage')">
+                    <el-select v-model="naming.language">
+                        <el-option :label="$t('sysAI.autoLanguage')" value="auto" />
+                        <el-option label="中文" value="zh-CN" />
+                        <el-option label="English" value="en" />
+                    </el-select>
+                </el-form-item>
+                <el-form-item :label="$t('sysAI.maxLength')">
+                    <el-input-number v-model="naming.maxLength" :min="8" :max="80" />
+                </el-form-item>
+                <el-form-item :label="$t('sysAI.lowercase')"><el-switch v-model="naming.lowercase" /></el-form-item>
+                <el-form-item :label="$t('sysAI.combineTags')">
+                    <el-switch v-model="naming.combineTags" />
+                    <div class="naming-help">{{ $t('sysAI.combineHint') }}</div>
+                </el-form-item>
+                <el-form-item class="naming-wide" :label="$t('sysAI.namePrompt')">
                     <el-input v-model="naming.prompt" type="textarea" :rows="3" maxlength="2000" show-word-limit :placeholder="$t('sysAI.promptExample')" />
                 </el-form-item>
                 <el-form-item :label="$t('sysAI.timeout')"><el-input-number v-model="naming.timeout" :min="1000" :max="20000" :step="1000" /></el-form-item>
                 <el-form-item :label="$t('sysAI.attempts')"><el-input-number v-model="naming.maxRetries" :min="1" :max="3" /></el-form-item>
-                <el-form-item :label="$t('sysAI.fallback')">
+                <el-form-item class="naming-wide" :label="$t('sysAI.fallback')">
                     <el-select v-model="naming.fallbackNameType">
                         <el-option v-for="type in ['default','index','origin','short']" :key="type" :value="type" :label="$t('uploadSettings.naming' + type[0].toUpperCase() + type.slice(1))" />
                     </el-select>
@@ -214,7 +229,10 @@ export default {
             this.prompt = config.promptOverrides[PROMPT_ID]?.template || this.defaultPrompt;
             this.vocabulary = config.capabilities['image.tags'].preferredTags.join(', ');
             config.capabilities['image.tags'].autoTagOnUpload = config.capabilities['image.tags'].autoTagOnUpload === true;
-            config.capabilities['image.name'] ??= { enabled: false, modelId: '', prompt: '', timeout: 10000, maxRetries: 2, fallbackNameType: 'default' };
+            config.capabilities['image.name'] = {
+                enabled: false, modelId: '', prompt: '', timeout: 10000, maxRetries: 2, fallbackNameType: 'default',
+                language: 'auto', maxLength: 48, lowercase: true, combineTags: true, ...config.capabilities['image.name']
+            };
             this.settings = config;
             this.markSettingsSaved();
         },
@@ -287,6 +305,7 @@ export default {
             this.saving = true;
             try {
                 this.setConfig(await apiJSON('/api/manage/sysConfig/ai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.payload()) }));
+                await this.$store.dispatch('fetchUserConfig');
                 this.$message.success(this.$t('sysAI.saved'));
             } catch (error) { this.$message.error(this.errorText(error)); }
             finally { this.saving = false; }
@@ -305,7 +324,7 @@ export default {
 </script>
 
 <style scoped>
-.naming-help { flex-basis: 100%; font-size: 12px; line-height: 1.6; color: var(--el-text-color-secondary); }
+.naming-help { text-align: left; flex-basis: 100%; font-size: 12px; line-height: 1.6; color: var(--el-text-color-secondary); }
 .ai-settings { min-height: 500px; }
 .first-settings { margin-bottom: 40px; }
 .first-title {
@@ -330,6 +349,11 @@ export default {
 .first-settings :deep(.el-input), .first-settings :deep(.el-select) { width: 100%; }
 .first-settings :deep(.el-switch) { --el-switch-on-color: var(--el-color-primary); }
 .first-settings .prompt-form :deep(.el-form-item__content) { max-width: 800px; }
+@media (min-width: 950px) {
+    .first-settings .naming-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; }
+    .naming-form .naming-wide { grid-column: 1 / -1; }
+    .first-settings .naming-form :deep(.el-form-item__content) { max-width: 100%; }
+}
 .reset-prompt { margin-top: 12px; }
 .empty-card {
     display: flex; flex-direction: column; align-items: center; gap: 16px;

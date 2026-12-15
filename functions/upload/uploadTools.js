@@ -389,7 +389,7 @@ export async function endUpload(context, fileId, metadata) {
     await addFileToIndex(context, fileId, metadata);
 
     // 自动标签属于上传后的后台增强任务，任何失败都不得改变上传结果。
-    await autoTagUploadedFile(context, fileId, metadata);
+    if (!context.jointTagsHandled) await autoTagUploadedFile(context, fileId, metadata);
 }
 
 // 从 request 中解析 ip 地址

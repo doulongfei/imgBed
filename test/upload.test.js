@@ -95,7 +95,7 @@ describe('upload', () => {
 
     it('uses the final AI stem, inferred extension and collision suffix in metadata and both links', async () => {
         const route = await loadFunction('functions/upload/index.js', {
-            ...mocks, chooseName: async () => ({type: 'origin', stem: '夜景'})
+            ...mocks, chooseName: async () => ({type: 'origin', stem: '夜景', tags: ['湖畔']})
         });
         await db.put('photos/夜景.png', 'existing');
         const form = new FormData();
@@ -105,6 +105,9 @@ describe('upload', () => {
         const [item] = await res.json();
         assert.deepEqual(item, {src: '/file/photos/夜景(1).png', url: 'https://test/file/photos/夜景(1).png'});
         assert.equal((await db.getWithMetadata('photos/夜景(1).png')).metadata.FileName, '夜景(1).png');
+        const saved = (await db.getWithMetadata('photos/夜景(1).png')).metadata;
+        assert.equal(saved.OriginalFileName, 'clipboard');
+        assert.deepEqual(saved.Tags, ['湖畔']);
         assert.equal(await db.get('photos/夜景.png'), 'existing');
         await Promise.all(waits);
     });

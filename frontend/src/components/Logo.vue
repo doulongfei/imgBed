@@ -8,7 +8,7 @@
     <img 
         data-entry="left"
         :class="logoClasses"
-        :alt="alt" 
+        :alt="alt || userConfig?.ownerName || 'lfdou'"
         :src="logoUrl"
     />
   </a>
@@ -23,7 +23,7 @@ export default {
     // Logo链接地址（可被用户配置覆盖）
     href: {
       type: String,
-      default: 'https://github.com/MarSeventh/CloudFlare-ImgBed'
+      default: 'https://github.com/doulongfei/imgBed'
     },
     // 链接打开方式
     target: {
@@ -34,7 +34,7 @@ export default {
     // 图片alt文本
     alt: {
       type: String,
-      default: 'Sanyue logo'
+      default: ''
     },
     // 自定义logo图片URL（可选）
     customSrc: {

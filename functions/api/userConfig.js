@@ -2,6 +2,7 @@
  * 用户端页面配置 API
  * 负责读取页面配置并转换为前端可直接使用的用户配置对象
  */
+import { getAIConfig, namingAvailable } from "../utils/ai/config.js";
 import { fetchPageConfig, fetchUploadConfig } from "../utils/sysConfig.js";
 
 export async function onRequest(context) {
@@ -28,6 +29,9 @@ export async function onRequest(context) {
         userConfig.announcementRefreshAt = Number(PageConfig.announcementRefreshAt);
     }
 
+    // Never expose provider identities, credentials or prompts on the upload page.
+    try { userConfig.aiNamingAvailable = namingAvailable(await getAIConfig(env), env); }
+    catch { userConfig.aiNamingAvailable = false; }
     userConfig.serverRuntime = env.SERVER_RUNTIME;
     if (env.IMGBED_PREVIEW_KV === '1') {
         userConfig.previewKV = true;

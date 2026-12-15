@@ -79,11 +79,12 @@
                         <font-awesome-icon icon="compress-alt" class="radio-icon"/>
                         <span>{{ $t('uploadSettings.namingShort') }}</span>
                     </el-radio>
-                    <el-radio label="ai" class="radio-card ai-naming">
+                    <el-radio label="ai" :disabled="!namingAvailable" class="radio-card ai-naming">
                         <font-awesome-icon icon="file-signature" class="radio-icon"/>
                         <span>{{ $t('uploadSettings.namingAI') }}</span>
                     </el-radio>
                 </el-radio-group>
+                <p class="naming-note">{{ $t(namingAvailable ? 'uploadSettings.aiPrivacy' : 'uploadSettings.aiUnavailable') }}</p>
             </div>
         </div>
         
@@ -283,6 +284,7 @@ export default {
         }
     },
     computed: {
+        namingAvailable() { return !!this.$store?.getters?.userConfig?.aiNamingAvailable },
         // 保存的选择已不在可选项中时显示默认值
         selectedExpire() {
             return resolveUploadExpire(this.fileExpiry, this.expire)
@@ -307,6 +309,7 @@ export default {
 
 <style src="@/styles/settings-dialog.css"></style>
 <style scoped>
+.naming-note { margin: 6px 0 0; font-size: 12px; line-height: 1.5; text-align: center; color: var(--el-text-color-secondary); }
 .naming-options .ai-naming { grid-column: 1 / -1; justify-self: center; max-width: calc(50% - 4px); }
 .channel-type-setting {
     flex-direction: column;

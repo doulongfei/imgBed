@@ -53,3 +53,68 @@ test('preview bucket is namespaced and enforces range reads, size and delete', a
     await bucket.delete('demo');
     assert.equal(await bucket.get('demo'),null);
 });
+
+import { namingAvailable } from '../functions/utils/ai/config.js';
+import { dailyFeedUrl, onRequest as feed } from '../functions/api/vpn/index.js';
+import { branding } from '../functions/utils/custom/branding.js';
+
+test('joint naming and tagging share a single thumbnail, request and encrypted credential', async () => {
+    const input = fixture();
+    Object.assign(input.capabilities['image.tags'], { enabled:true, autoTagOnUpload:true, modelId:'m', preferredTags:['雪山'] });
+    Object.assign(input.capabilities['image.name'], { language:'en', maxLength: 10 });
+    const config = await prepareAIConfig(input, defaultAIConfig(), env);
+    assert.equal(namingAvailable(config, env), true);
+    assert.equal(namingAvailable(config, {}), false);
+    let prompt, calls = 0;
+    const ai = createAIContext(env, { config, fetcher: async (_, init) => {
+        calls++;
+        prompt = JSON.parse(init.body).messages[0].content[0].text;
+        return Response.json({ choices: [{message: {content:'{"filename":"SNOW Peak View.JPG","tags":["雪山","蓝天"]}'}}] });
+    }});
+    const result = await chooseName(env, { size: 1 }, 'image/jpeg', {width:2,height:2}, ai, async () => 'preview');
+    assert.equal(calls, 1);
+    assert.match(prompt, /English/);
+    assert.match(prompt, /雪山/);
+    assert.deepEqual(result, { type:'origin', stem:'snow-peak', tags:['雪山','蓝天'] });
+    const manual = await ai.invoke({ capability:'image.name', input:{ image:'preview' } });
+    assert.deepEqual(manual.data, {stem:'snow-peak'});
+    assert.doesNotMatch(prompt, /雪山/);
+});
+
+test('mixed model, disabled combination and malformed tags keep standalone naming', async () => {
+    const input = fixture();
+    input.models.push({...input.models[0], id:'other'});
+    Object.assign(input.capabilities['image.tags'], { enabled:true, autoTagOnUpload:true, modelId:'m' });
+    input.capabilities['image.name'].lowercase = false;
+    for (const [id, combine, joint] of [['other',true,false],['m',false,false],['m',true,true]]) {
+        input.capabilities['image.tags'].modelId = id;
+        input.capabilities['image.name'].combineTags = combine;
+        const config = await prepareAIConfig(input, defaultAIConfig(), env);
+        let prompt;
+        const ai = createAIContext(env, { config, fetcher: async (_, init) => {
+            prompt = JSON.parse(init.body).messages[0].content[0].text;
+            return Response.json({ choices:[{message:{content:'{"filename":"Test","tags":"wrong"}'}}] });
+        } });
+        const result = await ai.invoke({ capability:'image.name', input:{ image:'preview', upload:true } });
+        assert.deepEqual(result.data, {stem:'Test'});
+        assert.equal(prompt.includes('"tags"'), joint);
+    }
+    for (const override of [{language:'bad'}, {maxLength: 0}, {maxLength: 900}]) {
+        const next = structuredClone(input);
+        Object.assign(next.capabilities['image.name'], override);
+        await assert.rejects(prepareAIConfig(next, defaultAIConfig(), env));
+    }
+});
+
+test('personal defaults omit legacy background fields and preserve configurable public links', () => {
+    assert.equal(branding.ownerName, 'lfdou');
+    assert.equal(branding.disableFooter, true);
+    assert.ok(!('uploadBkImg' in branding || 'loginBkImg' in branding || 'bkInterval' in branding));
+});
+
+test('feed supports both formats, rejects non-numeric IDs and follows the current year', async () => {
+    const date = new Date('2026-01-02T11:00:00Z');
+    assert.equal(dailyFeedUrl('2','v2ray',date),'https://clash-meta.github.io/uploads/2026/01/2-20260102.txt');
+    assert.match(dailyFeedUrl('0',null,date), /0-20260102.yaml$/);
+    assert.equal((await feed({request:new Request('https://example.org/api/vpn?sub=bad')})).status,400);
+});

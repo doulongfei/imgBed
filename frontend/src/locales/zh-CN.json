@@ -104,6 +104,8 @@
     "imageLoadFailed": "图片加载失败"
   },
   "uploadSettings": {
+    "aiUnavailable": "管理员配置视觉模型并启用 AI 命名后可用。",
+    "aiPrivacy": "选择 AI 命名会将图片缩略图发送给已配置的模型。",
     "title": "上传设置",
     "uploadChannel": "上传渠道",
     "channelType": "渠道类型",
@@ -288,6 +290,9 @@
     "fileUpload": "文件上传"
   },
   "fileDetail": {
+    "originalName": "上传原名",
+    "suggestName": "AI 建议名称",
+    "draftName": "发送缩略图生成建议，保存后原链接不变。",
     "expandActions": "展开更多操作（点击保持展开）",
     "collapseActions": "收起更多操作",
     "title": "文件详情",
@@ -937,6 +942,13 @@
     "refreshPage": "刷新页面"
   },
   "sysAI": {
+    "previewShort": "预览 · 独立 KV ≤ 2 MiB",
+    "nameLanguage": "命名语言",
+    "autoLanguage": "自动",
+    "maxLength": "名称最大字数",
+    "lowercase": "英文转小写",
+    "combineTags": "联合生成标签",
+    "combineHint": "开启上传自动标签且使用同一模型时，一次生成名称和标签。",
     "edit": "编辑",
     "editProvider": "编辑供应商",
     "editModel": "编辑模型",
@@ -955,7 +967,7 @@
     "enableNaming": "启用命名",
     "namingHint": "选择 AI 智能命名后，上传前会把图片缩略图发给所选模型。未启用、超时或不支持时使用备用命名。",
     "namePrompt": "命名提示词",
-    "promptExample": "简短描述主体和场景，使用中文",
+    "promptExample": "简短描述主体和场景",
     "attempts": "最多尝试次数",
     "fallback": "备用命名",
     "preview": "预览环境 · 独立 KV 存储 · 单文件 ≤ 2 MiB · 请勿上传敏感内容",
@@ -1022,7 +1034,7 @@
     "close": "我知道了"
   },
   "aiErrors": {
-    "AI_DISABLED": "图片标签识别未开启，请前往智能设置。",
+    "AI_DISABLED": "该 AI 功能未开启，请前往智能设置。",
     "INVALID_CONFIG": "智能设置不完整或无效，请检查供应商、模型和识别设置。",
     "CREDENTIAL_CONFIG": "无法使用供应商密钥，请检查 AI_CONFIG_SECRET 或重新填写 API Key。",
     "CONFIG_CONFLICT": "智能设置已被修改，请重新加载后保存。",

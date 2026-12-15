@@ -147,7 +147,7 @@
             <h1 class="title" data-entry-idle>
                 <span class="title-crayon-text" aria-hidden="true">{{ headerTitle }}</span>
                 <span class="title-base-text">
-                    <a class="main-title" href="https://github.com/MarSeventh/CloudFlare-ImgBed" target="_blank">{{ ownerName }}</a><template v-if="!configuredOwnerName"> ImgHub</template>
+                    <a class="main-title" :href="userConfig?.logoLink || 'https://github.com/doulongfei/imgBed'" target="_blank" rel="noopener noreferrer" >{{ ownerName }}</a>
                 </span>
             </h1>
         </div>
@@ -159,7 +159,7 @@
             :serverCompress="serverCompress"
             :uploadChannel="uploadChannel"
             :channelName="channelName"
-            :uploadNameType="uploadNameType"
+            :uploadNameType="effectiveNameType"
             :useCustomUrl="useCustomUrl"
             :customUrlPrefix="customUrlPrefix"
             :autoRetry="autoRetry"
@@ -239,7 +239,7 @@
             :currentChannelList="currentChannelList"
             v-model:uploadFolder="uploadFolder"
             v-model:autoRetry="autoRetry"
-            v-model:uploadNameType="uploadNameType"
+            v-model:uploadNameType="effectiveNameType"
             v-model:convertToWebp="convertToWebp"
             v-model:customerCompress="customerCompress"
             v-model:compressBar="compressBar"
@@ -400,6 +400,10 @@ export default {
             const option = effectiveUploadExpire(this.fileExpiry, this.uploadExpire)
             return option === EXPIRE_FOREVER ? '' : this.$t('fileExpiry.uploadHint', { duration: formatExpireOption(option, this.$t) })
         },
+        effectiveNameType: {
+            get() { return this.uploadNameType === 'ai' && !this.userConfig?.aiNamingAvailable ? 'default' : this.uploadNameType },
+            set(value) { this.uploadNameType = value }
+        },
         configuredOwnerName() {
             const name = this.userConfig?.ownerName
             return typeof name === 'string' || (typeof name === 'number' && Number.isFinite(name))
@@ -407,10 +411,10 @@ export default {
                 : ''
         },
         ownerName() {
-            return this.configuredOwnerName || 'Sanyue'
+            return this.configuredOwnerName || 'lfdou'
         },
         headerTitle() {
-            return this.configuredOwnerName || 'Sanyue ImgHub'
+            return this.configuredOwnerName || 'lfdou的图床'
         },
         dialogWidth() {
             return window.innerWidth > 768 ? '50%' : '90%'

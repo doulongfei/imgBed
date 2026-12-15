@@ -1,6 +1,9 @@
 <template>
   <el-config-provider :locale="elementLocale">
-    <div v-if="userConfig?.previewKV" class="kv-preview-note" role="status">{{ $t('sysAI.preview') }}</div>
+    <div v-if="userConfig?.previewKV" class="kv-preview-note" role="status">
+      <span class="preview-full">{{ $t('sysAI.preview') }}</span>
+      <span class="preview-compact">{{ $t('sysAI.previewShort') }}</span>
+    </div>
     <router-view/>
     <el-dialog
       v-model="adminAuthWarningVisible"
@@ -142,6 +145,12 @@ export default {
 </style>
 
 <style scoped>
+.preview-compact { display: none; }
+@media (max-width: 620px) {
+  .preview-full { display: none; }
+  .preview-compact { display: inline; }
+  .kv-preview-note[role=status] { max-width: calc(100vw - 158px); bottom: max(8px, env(safe-area-inset-bottom)); }
+}
 .kv-preview-note {
   position: fixed; z-index: 1900; left: 50%; bottom: 8px; transform: translateX(-50%);
   width: max-content; max-width: 88vw; text-align: center; pointer-events: none;

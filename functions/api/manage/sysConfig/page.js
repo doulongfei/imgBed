@@ -1,3 +1,4 @@
+import { branding } from '../../../utils/custom/branding.js';
 import { getDatabase } from '../../../utils/databaseAdapter.js';
 
 export async function onRequest(context) {
@@ -60,7 +61,7 @@ export async function getPageConfig(db, env) {
             id: 'siteTitle',
             label: '网站标题',
             label_en: 'Site Title',
-            placeholder: 'Sanyue ImgHub',
+            placeholder: branding.siteTitle,
             category: '全局设置',
             category_en: 'Global Settings',
         },
@@ -88,7 +89,7 @@ export async function getPageConfig(db, env) {
             id: 'ownerName',
             label: '图床名称',
             label_en: 'Site Name',
-            placeholder: 'Sanyue ImgHub',
+            placeholder: branding.ownerName,
             category: '全局设置',
             category_en: 'Global Settings',
         },
@@ -320,6 +321,12 @@ export async function getPageConfig(db, env) {
         },
     )
 
+    for (const field of config) {
+        if (Object.hasOwn(branding, field.id)) {
+            field.default = branding[field.id]
+            field.value = branding[field.id]
+        }
+    }
     const userConfig = env.USER_CONFIG
     if (userConfig) {
         try {

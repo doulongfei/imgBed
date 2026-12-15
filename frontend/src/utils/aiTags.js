@@ -117,6 +117,22 @@ export async function makeImagePreview(file, signal) {
     }
 }
 
+// Return a draft only. File IDs and links are never changed by a suggestion.
+export async function suggestFilename(file, signal, prepare = makeImagePreview) {
+    const preview = await prepare(file, signal);
+    checkAbort(signal);
+    const form = new FormData();
+    form.append('items', JSON.stringify([{ fileId: file.name }]));
+    form.append('image0', preview, 'preview.jpg');
+    const data = await apiJSON('/api/manage/ai/tags?capability=name', { method: 'POST', body: form, signal });
+    checkAbort(signal);
+    const result = data.results?.[0];
+    if (result?.error) throw Object.assign(new Error(result.error.message), result.error);
+    if (result?.fileId !== file.name || !result.stem || !/^[\p{L}\p{N}_-]+$/u.test(result.stem)) throw new Error('INVALID_RESPONSE');
+    const ext = file.metadata?.FileName?.match(/\.[a-z0-9]{1,12}$/i) || file.name.match(/\.[a-z0-9]{1,12}$/i);
+    return result.stem + (ext?.[0] || '');
+}
+
 export async function generateTagSuggestions(files, { signal, batchSize = 3, onResult, prepare = makeImagePreview } = {}) {
     batchSize = Math.max(1, Math.min(3, batchSize));
     const results = [];

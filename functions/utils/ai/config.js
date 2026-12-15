@@ -12,7 +12,18 @@ const integer = (value, min, max, fallback) => {
     return value;
 };
 
-const namingDefaults = () => ({ enabled: false, modelId: '', prompt: '', timeout: 10000, maxRetries: 2, fallbackNameType: 'default' });
+const namingDefaults = () => ({
+    enabled: false, modelId: '', prompt: '', timeout: 10000, maxRetries: 2, fallbackNameType: 'default',
+    language: 'auto', maxLength: 48, lowercase: true, combineTags: true
+});
+
+export function namingAvailable(config, env) {
+    const naming = config.capabilities?.['image.name'];
+    if (!config.enabled || !naming?.enabled) return false;
+    const model = config.models.find(item => item.id === naming.modelId);
+    const provider = config.providers.find(item => item.id === model?.providerId);
+    return !!(model?.vision && provider?.enabled && provider.credential?.encrypted && env.AI_CONFIG_SECRET?.length >= 32);
+}
 
 export function defaultAIConfig() {
     return {
@@ -74,11 +85,14 @@ export function normalizeAIConfig(input, env = {}) {
     const naming = input.capabilities?.['image.name'] || namingDefaults();
     const fallbackNameType = naming.fallbackNameType ?? 'default';
     if (!['default','short','origin','index'].includes(fallbackNameType)) fail('Invalid fallback naming mode.');
+    if (!['auto', 'zh-CN', 'en'].includes(naming.language ?? 'auto')) fail('Unsupported naming language.');
     const nameModel = config.models.find(model => model.id === naming.modelId);
     if (config.enabled && naming.enabled && (!nameModel?.vision || !config.providers.find(p => p.id === nameModel.providerId)?.enabled))
         fail('Choose an enabled vision model for naming.');
     config.capabilities['image.name'] = {
         enabled: naming.enabled === true, modelId: nameModel?.id || '', prompt: text(naming.prompt ?? '', 2000),
+        language: naming.language ?? 'auto', maxLength: integer(naming.maxLength, 8, 80, 48),
+        lowercase: naming.lowercase !== false, combineTags: naming.combineTags !== false,
         timeout: integer(naming.timeout, 1000, 20000, 10000), maxRetries: integer(naming.maxRetries, 1, 3, 2), fallbackNameType
     };
     const override = input.promptOverrides?.[TAG_PROMPT_ID];
@@ -105,7 +119,7 @@ export async function getAIConfig(env) {
     if (!value) return defaultAIConfig();
     try {
         const config = JSON.parse(value);
-        config.capabilities['image.name'] ??= namingDefaults();
+        config.capabilities['image.name'] = { ...namingDefaults(), ...config.capabilities['image.name'] };
         return config;
     }
     catch { throw new APIError('INVALID_CONFIG', 'Saved AI settings are invalid.', 503); }

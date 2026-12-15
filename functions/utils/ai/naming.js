@@ -16,8 +16,8 @@ export async function chooseName(env, file, mime, dimensions, ai = createAIConte
         const image = await (makeImage || (await import('./thumbnail.js')).thumbnail)(file, mime);
         for (let i = 0; i < options.maxRetries && deadlineAt - Date.now() >= 1000; i++) {
             try {
-                const result = await ai.invoke({ capability: 'image.name', input: { image }, deadlineAt });
-                return { type: 'origin', stem: result.data.stem };
+                const result = await ai.invoke({ capability: 'image.name', input: { image, upload: true }, deadlineAt });
+                return { type: 'origin', ...result.data };
             } catch (error) {
                 if (!['TIMEOUT', 'INVALID_RESPONSE', 'PROVIDER_UNAVAILABLE', 'PROVIDER_ERROR'].includes(error.code)) break;
             }

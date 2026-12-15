@@ -47,7 +47,7 @@
                     <font-awesome-icon icon="trash-alt" style="margin-right: 3px;"></font-awesome-icon> {{ $t('fileDetail.deleteBtn') }}
                 </el-button>
             </div>
-            <el-button type="success" @click="saveMetadata()" round size="small" class="detail-action" v-if="isEditing" :loading="editSaving" :disabled="metadataSaving && !editSaving">
+            <el-button type="success" @click="saveMetadata()" round size="small" class="detail-action" v-if="isEditing" :loading="editSaving" :disabled="!!namingController || (metadataSaving && !editSaving)">
                 <font-awesome-icon icon="save" style="margin-right: 3px;" v-if="!editSaving"></font-awesome-icon> {{ $t('fileDetail.save') }}
             </el-button>
             <el-button @click="cancelEdit()" round size="small" class="detail-action" v-if="isEditing">
@@ -104,9 +104,16 @@
             <!-- 列数切换会复用单元格；禁用标签的独立进出动画，避免旧标签残留占位。 -->
             <el-descriptions border :column="descColumn" class="file-detail-metadata">
                 <el-descriptions-item :label="$t('fileDetail.fileNameLabel')">
-                    <el-input v-if="isEditing" v-model="editForm.FileName" size="small" :placeholder="$t('fileDetail.fileNamePlaceholder')"></el-input>
+                    <template v-if="isEditing">
+                        <el-input v-model="editForm.FileName" size="small" :placeholder="$t('fileDetail.fileNamePlaceholder')" />
+                        <template v-if="isImage && $store?.getters?.userConfig?.aiNamingAvailable">
+                            <el-button link type="primary" size="small" :loading="!!namingController" :disabled="metadataSaving" @click="suggestName">{{ $t('fileDetail.suggestName') }}</el-button>
+                            <small>{{ $t('fileDetail.draftName') }}</small>
+                        </template>
+                    </template>
                     <span v-else>{{ file?.metadata?.FileName || file?.name }}</span>
                 </el-descriptions-item>
+                <el-descriptions-item v-if="file?.metadata?.OriginalFileName" :label="$t('fileDetail.originalName')">{{ file.metadata.OriginalFileName }}</el-descriptions-item>
                 <el-descriptions-item :label="$t('fileDetail.fileType')">
                     <el-input v-if="isEditing" v-model="editForm.FileType" size="small" :placeholder="$t('fileDetail.fileTypePlaceholder')"></el-input>
                     <span v-else>{{ file?.metadata?.FileType || $t('fileDetail.unknown') }}</span>
@@ -188,6 +195,7 @@
 </template>
 
 <script>
+import { aiErrorText, suggestFilename } from '@/utils/aiTags';
 import { useExpiryClock } from '@/utils/dashboard/useExpiryClock';
 import { ElMessage } from 'element-plus';
 import { ref } from 'vue';
@@ -237,7 +245,12 @@ export default {
                 this.resetExpiryEdit();
             }
         },
+        isEditing(value) {
+            if (!value) this.namingController?.abort();
+        },
         'file.name'() {
+            this.isEditing = false;
+            this.namingController?.abort();
             // 切换文件时放弃上一个文件的有效期编辑，进行中的保存结果不再影响当前文件
             this.resetExpiryEdit();
             this.resetPreview();
@@ -270,6 +283,7 @@ export default {
             actionsHovered: false,
             actionsPinned: false,
             activeFormat: this.defaultFormat,
+            namingController: null,
             isEditing: false,
             editForm: {
                 FileName: '',
@@ -443,9 +457,26 @@ export default {
         }
     },
     beforeUnmount() {
+        this.namingController?.abort();
         this.detailMotion.cancel();
     },
     methods: {
+        async suggestName() {
+            const file = this.file;
+            const original = this.editForm.FileName;
+            const controller = new AbortController();
+            this.namingController = controller;
+            try {
+                const name = await suggestFilename(file, controller.signal);
+                if (this.visible && this.isEditing && this.file.name === file.name && this.editForm.FileName === original) {
+                    this.editForm.FileName = name;
+                }
+            } catch (error) {
+                if (!controller.signal.aborted) ElMessage.error(aiErrorText(error, this.$t, this.$te));
+            } finally {
+                if (this.namingController === controller) this.namingController = null;
+            }
+        },
         handleDetailOpened() {
             this.dialogOpened = true;
             return this.resetDetailView();

@@ -103,6 +103,8 @@
     "imageLoadFailed": "Image load failed"
   },
   "uploadSettings": {
+    "aiUnavailable": "Available after an administrator enables naming with a vision model.",
+    "aiPrivacy": "AI naming sends a thumbnail to the configured model.",
     "title": "Upload Settings",
     "uploadChannel": "Upload Channel",
     "channelType": "Channel Type",
@@ -285,6 +287,9 @@
     "fileUpload": "File Upload"
   },
   "fileDetail": {
+    "originalName": "Original name",
+    "suggestName": "Suggest name",
+    "draftName": "Sends a thumbnail. Saving keeps the original link.",
     "expandActions": "Show more actions (click to keep expanded)",
     "collapseActions": "Collapse more actions",
     "title": "File Details",
@@ -929,6 +934,13 @@
     "refreshPage": "Refresh Page"
   },
   "sysAI": {
+    "previewShort": "Preview · KV ≤ 2 MiB",
+    "nameLanguage": "Name language",
+    "autoLanguage": "Automatic",
+    "maxLength": "Max characters",
+    "lowercase": "Lowercase",
+    "combineTags": "Combine tags",
+    "combineHint": "Generate both in one request when automatic tagging uses the same model.",
     "edit": "Edit",
     "editProvider": "Edit provider",
     "editModel": "Edit model",
@@ -1014,7 +1026,7 @@
     "close": "Dismiss"
   },
   "aiErrors": {
-    "AI_DISABLED": "Image tag recognition is disabled. Open AI Settings to enable it.",
+    "AI_DISABLED": "This capability is disabled. Open AI Settings to enable it.",
     "INVALID_CONFIG": "AI settings are incomplete or invalid. Check providers, models and recognition settings.",
     "CREDENTIAL_CONFIG": "Cannot use the provider key. Check AI_CONFIG_SECRET or enter the API Key again.",
     "CONFIG_CONFLICT": "AI settings have changed. Reload before saving.",

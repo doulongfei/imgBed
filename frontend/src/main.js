@@ -73,7 +73,7 @@ const applyDarkModeClass = (isDarkMode) => {
 
 // 预设网站标题的函数
 const presetSiteTitle = (userConfig) => {
-    document.title = userConfig?.siteTitle || 'Sanyue ImgHub';
+    document.title = userConfig?.siteTitle || 'lfdou的图床';
 };
 
 // 预设和更新网站图标的函数

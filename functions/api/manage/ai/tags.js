@@ -10,10 +10,11 @@ export async function onRequest(context) {
     try {
         const ai = createAIContext(context.env);
         const config = await ai.getConfig();
-        const enabled = config.enabled && config.capabilities['image.tags']?.enabled;
+        const capability = new URL(context.request.url).searchParams.get('capability') === 'name' ? 'image.name' : 'image.tags';
+        const enabled = config.enabled && config.capabilities[capability]?.enabled;
         if (context.request.method === 'GET') return json({ enabled, maxBatchSize: config.execution.maxBatchSize, maxImageBytes: MAX_IMAGE_BYTES });
         if (context.request.method !== 'POST') return json({ error: { message: 'Use GET or POST.' } }, 405);
-        if (!enabled) throw new APIError('AI_DISABLED', 'Enable AI tagging in AI settings first.', 503);
+        if (!enabled) throw new APIError('AI_DISABLED', 'Enable this capability in AI settings first.', 503);
         const deadlineAt = Date.now() + config.execution.requestDeadlineMs;
         const bytes = await readBoundedBody(context.request, 3 * MAX_IMAGE_BYTES + 16 * 1024);
         let form, items;
@@ -53,8 +54,8 @@ export async function onRequest(context) {
                     const buffer = new Uint8Array(await image.arrayBuffer());
                     let binary = '';
                     for (let offset = 0; offset < buffer.length; offset += 8192) binary += String.fromCharCode(...buffer.subarray(offset, offset + 8192));
-                    const result = await ai.invoke({ capability: 'image.tags', input: { image: `data:${previewType};base64,${btoa(binary)}` }, deadlineAt, signal: context.request.signal });
-                    results[index] = { fileId: item.fileId, sourceIdentity, tags: result.data.tags, usage: result.usage, elapsedMs: result.elapsedMs };
+                    const result = await ai.invoke({ capability, input: { image: `data:${previewType};base64,${btoa(binary)}` }, deadlineAt, signal: context.request.signal });
+                    results[index] = { fileId: item.fileId, sourceIdentity, ...(capability === 'image.name' ? { stem: result.data.stem } : { tags: result.data.tags }), usage: result.usage, elapsedMs: result.elapsedMs };
                 } catch (error) { results[index] = { fileId: item.fileId, error: errorResult(error) }; }
             }
         }

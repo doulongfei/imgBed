@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/utils/fetchWithAuth', () => ({ default: vi.fn() }));
 import fetchWithAuth from '@/utils/fetchWithAuth';
-import { apiJSON, applyTagSuggestions, generateTagSuggestions, makeImagePreview } from '@/utils/aiTags';
+import { suggestFilename, apiJSON, applyTagSuggestions, generateTagSuggestions, makeImagePreview } from '@/utils/aiTags';
 import SysCogAI from '@/components/config/SysCogAI.vue';
 
 beforeEach(() => {
@@ -10,6 +10,17 @@ beforeEach(() => {
 });
 
 describe('AI requests and suggestions', () => {
+    it('suggests a display name without changing the object key or writing metadata', async () => {
+        const file = { name: 'original/a.png', metadata: { FileName: 'Test.PNG' } };
+        fetchWithAuth.mockResolvedValueOnce(Response.json({ results: [{ fileId: file.name, stem: '蓝天' }] }));
+        const prepare = async () => new Blob(['preview']);
+        expect(await suggestFilename(file, undefined, prepare)).toBe('蓝天.PNG');
+        expect(file.metadata.FileName).toBe('Test.PNG');
+        expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+        expect(fetchWithAuth.mock.calls[0][0]).toBe('/api/manage/ai/tags?capability=name');
+        fetchWithAuth.mockResolvedValueOnce(Response.json({ results: [{ fileId: 'another.png', stem: 'wrong' }] }));
+        await expect(suggestFilename(file, undefined, prepare)).rejects.toThrow('INVALID_RESPONSE');
+    });
     it('loads and serializes the automatic upload-tagging setting', () => {
         const config = {
             canStoreCredentials: true, defaults: { tagPrompt: 'default' }, promptOverrides: {}, providers: [], models: [],
