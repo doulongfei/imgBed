@@ -222,9 +222,12 @@ async function processFileUpload(context, formdata = null) {
 
     // 构建文件ID
     const mode = url.searchParams.get('uploadNameType') || 'default';
-    // Explicit origin (including WebDAV PUT), index and short names must stay stable.
-    const naming = mode === 'ai' || (mode === 'default' && imageDimensions && ['image/jpeg','image/png','image/webp'].includes(fileType))
-        ? await chooseName(context.env, file, fileType, imageDimensions, { mode }) : {};
+    // The web form supplies an ordinary fallback. Existing API clients and WebDAV
+    // can still request an exact name without opting into the automatic policy.
+    const automatic = url.searchParams.get('namingPolicy') === 'auto' && ['default', 'origin', 'index', 'short'].includes(mode);
+    const eligible = imageDimensions && ['image/jpeg', 'image/png', 'image/webp'].includes(fileType);
+    const naming = mode === 'ai' || (eligible && (automatic || mode === 'default'))
+        ? await chooseName(context.env, file, fileType, imageDimensions, { mode, fallbackType: automatic ? mode : undefined }) : {};
     if (naming.jointAttempted) context.jointTagsHandled = true;
     const fullId = await buildUniqueFileId(context, fileName, fileType, { ...naming, folder: normalizedFolder });
     if (naming.stem) {

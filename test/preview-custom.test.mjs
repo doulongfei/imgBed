@@ -6,6 +6,8 @@ import { createAIContext } from '../functions/utils/ai/index.js';
 import { chooseName } from '../functions/utils/ai/naming.js';
 import { capabilities } from '../functions/utils/ai/capabilities.js';
 
+import { getPageConfig, onRequest as pageRoute } from '../functions/api/manage/sysConfig/page.js';
+
 const env = { AI_CONFIG_SECRET: 'test-only-'.repeat(5) };
 function fixture() {
     const config = defaultAIConfig();
@@ -194,4 +196,45 @@ test('default naming requires opt-in and honors the master and capability switch
     config.enabled = false;
     assert.deepEqual(await run(), {});
     assert.equal(thumbnails, 0);
+});
+
+test('old page settings load and save as ordinary rules without changing other fields', async () => {
+    const id = 'defaultUploadNameType';
+    const field = page => page.config.find(f => f.id === id);
+    let stored;
+    const db = { get: async () => stored, put: async (_, value) => { stored = value; } };
+    const settings = { USER_CONFIG: JSON.stringify({ [id]: 'ai' }), img_url: db };
+    assert.equal(field(await getPageConfig(db, settings)).value, 'default');
+    stored = JSON.stringify({ config: [{ id, value: '"ai"' }] });
+    const page = await getPageConfig(db, settings);
+    assert.equal(field(page).value, 'default');
+    assert.deepEqual(field(page).options.map(o => o.value), ['default', 'index', 'origin', 'short']);
+    field(page).value = 'ai';
+    field(page).options.push({value:'ai'});
+    page.config.find(f => f.id === 'siteTitle').value = 'Custom';
+    const request = new Request('https://test/page', {method:'POST', body:JSON.stringify(page)});
+    const saved = await (await pageRoute({request, env: settings})).json();
+    assert.equal(field(saved).value, 'default');
+    assert.equal(field(JSON.parse(stored)).options.length, 4);
+    assert.equal(saved.config.find(f => f.id === 'siteTitle').value, 'Custom');
+    stored = JSON.stringify({config: [{id, value:'short'}]});
+    assert.equal(field(await getPageConfig(db, settings)).value, 'short');
+});
+
+test('web fallback uses the ordinary rule while explicit AI preserves legacy behavior', async () => {
+    const config = fixture();
+    const naming = config.capabilities['image.name'];
+    const ai = {getConfig: async () => config, invoke: async () => ({data:{stem:'test'}})};
+    const run = (mode, fallbackType) => chooseName(env, {size:1}, 'image/png', {width:2,height:2},
+        { mode, fallbackType, ai, makeImage: async () => 'preview' });
+    assert.deepEqual(await run('origin','origin'), {});
+    assert.equal((await run('ai')).stem, 'test');
+    naming.autoNameOnUpload = true;
+    ai.invoke = async () => { throw new Error('offline'); };
+    assert.equal((await run('ai')).type, 'short');
+    for (const mode of ['default','origin','index','short']) {
+        assert.deepEqual(await run(mode,mode), {type:mode});
+    }
+    ai.getConfig = async () => { throw new Error('unavailable'); };
+    assert.equal((await run('index','index')).type, 'index');
 });

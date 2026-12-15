@@ -1,13 +1,15 @@
 import { createAIContext } from './index.js';
 import { jointUpload } from './config.js';
 
-export async function chooseName(env, file, mime, dimensions, { mode = 'ai', ai = createAIContext(env), makeImage } = {}) {
-    let fallback = 'default';
+export async function chooseName(env, file, mime, dimensions, { mode = 'ai', fallbackType, ai = createAIContext(env), makeImage } = {}) {
+    // A web upload carries its ordinary filename rule even if config lookup fails.
+    const ordinary = ['default', 'origin', 'index', 'short'].includes(fallbackType) ? fallbackType : null;
+    let fallback = ordinary || 'default';
     try {
         const config = await ai.getConfig();
         const options = config.capabilities['image.name'];
         if (mode !== 'ai' && (!config.enabled || !options?.enabled || options.autoNameOnUpload !== true)) return {};
-        fallback = options?.fallbackNameType || fallback;
+        if (!ordinary) fallback = options?.fallbackNameType || fallback;
         const { width, height } = dimensions || {};
         if (!config.enabled || !options?.enabled || !file ||
             !['image/jpeg', 'image/png', 'image/webp'].includes(mime) ||

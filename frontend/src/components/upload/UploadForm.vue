@@ -648,7 +648,8 @@ methods: {
                 '?serverCompress=' + needServerCompress + 
                 '&uploadChannel=' + uploadChannel + 
                 (this.channelName ? '&channelName=' + encodeURIComponent(this.channelName) : '') +
-                '&uploadNameType=' + uploadNameType + 
+                '&uploadNameType=' + uploadNameType +
+                '&namingPolicy=auto' +
                 '&autoRetry=' + autoRetry + 
                 '&uploadFolder=' + encodeURIComponent(targetUploadFolder) +
                 expireQuery(this.expire),

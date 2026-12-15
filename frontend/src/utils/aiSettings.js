@@ -1,3 +1,10 @@
+// Stored web preferences can predate the automatic naming switch. Only API
+// callers can explicitly request the legacy "ai" mode.
+export function ordinaryNameType(stored, configured) {
+    const choice = stored || configured;
+    return ['origin', 'index', 'short'].includes(choice) ? choice : 'default';
+}
+
 // Keep "follow default" as an empty reference. Never choose the first available
 // provider when an administrator disables, edits or removes a model.
 export function usableModel(config, id) {
@@ -7,7 +14,7 @@ export function usableModel(config, id) {
         (provider.apiKey?.trim() || provider.credential?.configured));
 }
 
-export function uploadPlan(config, explicitAI) {
+export function uploadPlan(config, explicitAI = false) {
     const name = config.capabilities['image.name'];
     const useNaming = explicitAI || name.autoNameOnUpload === true;
     const tags = config.capabilities['image.tags'];

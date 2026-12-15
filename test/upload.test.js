@@ -119,16 +119,18 @@ describe('upload', () => {
         ['', {filename:'Flower', tags:['植物','花朵']}, 'flower.png', ['植物','花朵']],
         ['&uploadNameType=default', {filename:'Lake', tags:[]}, 'lake.png', []],
         ['&uploadNameType=default', {filename:'Snow', tags:'bad'}, 'snow.png', []],
+        ['&uploadNameType=short&namingPolicy=auto', {filename:'Green',tags:['叶子']}, 'green.png', ['叶子']],
+        ['&uploadNameType=origin&namingPolicy=auto', null, 'original.png', []],
         ['', null, 'original.png', []]
     ]) {
-        it('uses a single automatic joint request through upload and fallback for ' + expectedName, async () => {
+        it('uses a single automatic joint request through upload and fallback for ' + expectedName + query, async () => {
             const env = {AI_CONFIG_SECRET: 'test-only-'.repeat(5)};
             const input = defaultAIConfig();
             input.enabled = true;
             input.providers = [{id:'p', name:'p', protocol:'openai-compatible', baseUrl:'https://example.org/v1', apiKey:'only-for-tests'}];
             input.models = [{id:'m', providerId:'p', model:'test', vision:true, structuredOutput:'json'}];
             input.defaultVisionModelId = 'm';
-            Object.assign(input.capabilities['image.name'], {enabled:true, autoNameOnUpload:true, maxRetries:3, fallbackNameType:'origin'});
+            Object.assign(input.capabilities['image.name'], {enabled:true, autoNameOnUpload:true, maxRetries:3, fallbackNameType:query.includes('namingPolicy') ? 'index' : 'origin'});
             input.capabilities['image.tags'].autoTagOnUpload = true;
             const config = await prepareAIConfig(input, defaultAIConfig(), env);
             let requests = 0, thumbnails = 0, background = 0;

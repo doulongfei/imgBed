@@ -151,7 +151,7 @@
             :serverCompress="serverCompress"
             :uploadChannel="uploadChannel"
             :channelName="channelName"
-            :uploadNameType="effectiveNameType"
+            :uploadNameType="uploadNameType"
             :useCustomUrl="useCustomUrl"
             :customUrlPrefix="customUrlPrefix"
             :autoRetry="autoRetry"
@@ -231,7 +231,7 @@
             :currentChannelList="currentChannelList"
             v-model:uploadFolder="uploadFolder"
             v-model:autoRetry="autoRetry"
-            v-model:uploadNameType="effectiveNameType"
+            v-model:uploadNameType="uploadNameType"
             v-model:convertToWebp="convertToWebp"
             v-model:customerCompress="customerCompress"
             v-model:compressBar="compressBar"
@@ -256,6 +256,7 @@
 
 <script>
 import UploadForm from '@/components/upload/UploadForm.vue'
+import { ordinaryNameType } from '@/utils/aiSettings'
 import Footer from '@/components/Footer.vue'
 import ToggleDark from '@/components/ToggleDark.vue'
 import Logo from '@/components/Logo.vue'
@@ -392,10 +393,6 @@ export default {
             const option = effectiveUploadExpire(this.fileExpiry, this.uploadExpire)
             return option === EXPIRE_FOREVER ? '' : this.$t('fileExpiry.uploadHint', { duration: formatExpireOption(option, this.$t) })
         },
-        effectiveNameType: {
-            get() { return this.uploadNameType === 'ai' && !this.userConfig?.aiNamingAvailable ? 'default' : this.uploadNameType },
-            set(value) { this.uploadNameType = value }
-        },
         configuredOwnerName() {
             const name = this.userConfig?.ownerName
             return typeof name === 'string' || (typeof name === 'number' && Number.isFinite(name))
@@ -449,7 +446,7 @@ export default {
         // 上次选择的文件有效期
         this.expire = this.storeExpire || ''
         // 读取用户选择的上传文件命名方式
-        this.uploadNameType = this.storeUploadNameType || this.userConfig?.defaultUploadNameType || 'default'
+        this.uploadNameType = ordinaryNameType(this.storeUploadNameType, this.userConfig?.defaultUploadNameType)
         // 读取用户自定义链接格式
         this.customUrlPrefix = this.customUrlSettings.customUrlPrefix
         this.useCustomUrl = this.customUrlSettings.useCustomUrl

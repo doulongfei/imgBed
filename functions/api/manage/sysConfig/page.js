@@ -1,6 +1,17 @@
 import { branding } from '../../../utils/custom/branding.js';
 import { getDatabase } from '../../../utils/databaseAdapter.js';
 
+// Older page settings and clients may still contain the former AI dropdown option.
+function normalizePageNaming(settings) {
+    if (!Array.isArray(settings?.config)) return settings;
+    for (const field of settings.config) {
+        if (field?.id !== 'defaultUploadNameType') continue;
+        if (field.value === 'ai' || field.value === '"ai"') field.value = 'default';
+        if (Array.isArray(field.options)) field.options = field.options.filter(option => option?.value !== 'ai');
+    }
+    return settings;
+}
+
 export async function onRequest(context) {
     // 页面设置相关，GET方法读取设置，POST方法保存设置
     const {
@@ -29,7 +40,7 @@ export async function onRequest(context) {
     if (request.method === 'POST') {
         const body = await request.json()
         const previousSettings = await getPageConfig(db, env)
-        const settings = processAnnouncementInfo(body, previousSettings)
+        const settings = normalizePageNaming(processAnnouncementInfo(body, previousSettings))
 
         // 写入数据库
         await db.put('manage@sysConfig@page', JSON.stringify(settings))
@@ -218,7 +229,6 @@ export async function getPageConfig(db, env) {
                 { label: '仅前缀', value: 'index', label_en: 'Prefix Only' },
                 { label: '仅原名', value: 'origin', label_en: 'Original Name' },
                 { label: '短链接', value: 'short', label_en: 'Short Link' },
-                { label: 'AI 智能', value: 'ai', label_en: 'AI naming' },
             ],
             placeholder: 'default',
             category: '客户端设置',
@@ -354,7 +364,7 @@ export async function getPageConfig(db, env) {
         }
     }
 
-    return settings
+    return normalizePageNaming(settings)
 }
 
 /**

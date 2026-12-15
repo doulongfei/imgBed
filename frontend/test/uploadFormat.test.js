@@ -23,6 +23,20 @@ beforeEach(() => { fetchWithAuth.mockReset(); axios.mockReset(); });
 afterEach(() => mounted?.unmount());
 
 describe('upload format settings', () => {
+    it('sends automatic policy alongside the selected ordinary name rule', async () => {
+        const file = Object.assign(new File(['data'], 'photo.png', {type:'image/png'}), {uid:'1'});
+        const vm = {
+            fileList:[{uid:'1',uploadChannel:'cfr2'}], abortControllers:new Map(),
+            getFileUploadFolder:() => '', uploadNameType:'origin', exceptionList:[], onUploadComplete:vi.fn()
+        };
+        axios.mockResolvedValueOnce({data:[]});
+        await UploadForm.methods.uploadSingleFile.call(vm, {file, onSuccess:vi.fn(), onError:vi.fn()});
+        const params = new URL(axios.mock.calls[0][0].url, 'https://test').searchParams;
+        expect(params.get('uploadNameType')).toBe('origin');
+        expect(params.get('namingPolicy')).toBe('auto');
+        await flush();
+        expect(vm.onUploadComplete).toHaveBeenCalledOnce();
+    });
     it('shares one save action with expiry, serializes saves and stops on failure', async () => {
         let finish;
         const format = { hasUnsavedChanges: true, saveSettings: vi.fn(() => new Promise(resolve => { finish = resolve; })) };

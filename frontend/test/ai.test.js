@@ -133,7 +133,8 @@ describe('AI requests and suggestions', () => {
     });
 });
 
-import { uploadPlan } from '@/utils/aiSettings';
+import { ordinaryNameType, uploadPlan } from '@/utils/aiSettings';
+import UploadSettingsDialog from '@/components/upload/UploadSettingsDialog.vue';
 describe('AI settings and upload plans', () => {
     const config = () => ({
         enabled:true,defaultVisionModelId:'v1',
@@ -144,9 +145,31 @@ describe('AI settings and upload plans', () => {
             'image.tags':{ enabled:true,modelId:'',autoTagOnUpload:true }
         }
     });
+    it('accepts ordinary preferences and safely reads legacy AI defaults', () => {
+        expect(ordinaryNameType('ai', 'origin')).toBe('default');
+        expect(ordinaryNameType('', 'ai')).toBe('default');
+        expect(ordinaryNameType(null, 'index')).toBe('index');
+        for (const rule of ['default','index','origin','short']) {
+            expect(ordinaryNameType(rule, 'ai')).toBe(rule);
+        }
+    });
+    it('keeps four web choices and describes enabled automation', () => {
+        for (const enabled of [true,false]) {
+            const userConfig = {aiAutoNameOnUpload:enabled, aiAutoTagOnUpload:enabled};
+            const page = mountTemplate(UploadSettingsDialog, 'src/components/upload/UploadSettingsDialog.vue', {
+                props: {modelValue:true}, globals: {$store:{getters:{userConfig}}}
+            });
+            try {
+                expect(page.findAll('.naming-options .radio-card').map(el => el.getAttribute('label')))
+                    .toEqual(['default','index','origin','short']);
+                expect(page.find('.naming-note')?.textContent).toBe(enabled ? 'uploadSettings.autoBothNotice' : undefined);
+            } finally { page.unmount(); }
+        }
+    });
     it('keeps a single save action and the same unsaved draft across all AI tabs', async () => {
         const draft = config();
         draft.capabilities['image.tags'].preferredTags = [];
+        draft.capabilities['image.name'].fallbackNameType = 'short';
         Object.assign(draft, { execution: {}, defaults: { tagPrompt: 'default' }, promptOverrides: {} });
         const page = mountTemplate({
             ...SysCogAI, mounted() { this.setConfig(draft); this.loading = false; }
@@ -157,6 +180,8 @@ describe('AI settings and upload plans', () => {
             expect(page.findAll(save)).toHaveLength(1);
             expect(page.vm.hasUnsavedChanges).toBe(false);
             expect(page.vm.naming.autoNameOnUpload).toBe(false);
+            expect(page.vm.payload().capabilities['image.name'].fallbackNameType).toBe('short');
+            expect(page.text()).not.toMatch(/aiUI\.(fallback|simulate)/);
             expect(page.vm.plan.kind).toBe('tagsOnly');
             page.vm.naming.autoNameOnUpload = true;
             expect(page.vm.plan).toMatchObject({ count: 1, kind: 'combined' });

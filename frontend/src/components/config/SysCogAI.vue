@@ -46,11 +46,6 @@
                             </el-form-item>
                             <template v-if="key==='name'">
                                 <el-form-item :label="$t('sysAI.maxLength')"><el-input-number v-model="naming.maxLength" :min="8" :max="80" /></el-form-item>
-                                <el-form-item :label="$t('sysAI.fallback')">
-                                    <el-select v-model="naming.fallbackNameType" :aria-label="$t('sysAI.fallback')">
-                                        <el-option v-for="type in ['default','index','origin','short']" :key="type" :value="type" :label="$t('uploadSettings.naming' + type[0].toUpperCase() + type.slice(1))" />
-                                    </el-select>
-                                </el-form-item>
                                 <el-form-item :label="$t('aiUI.autoName')">
                                     <el-switch v-model="naming.autoNameOnUpload" :aria-label="$t('aiUI.autoName')" :disabled="!naming.enabled" />
                                 </el-form-item>
@@ -78,15 +73,9 @@
                 <section class="surface plan wide">
                     <h4 class="second-title">{{ $t('aiUI.plan') }}</h4>
                     <div class="plan-fields">
-                        <el-form label-position="top" class="basic-fields" @submit.prevent>
+                        <el-form label-position="top" @submit.prevent>
                             <el-form-item :label="$t('aiUI.joint')">
-                                <el-switch v-model="naming.combineTags" :disabled="locked || !plan.eligible" />
-                            </el-form-item>
-                            <el-form-item :label="$t('aiUI.simulate')">
-                                <el-select v-model="simulate">
-                                    <el-option :label="$t('aiUI.normal')" value="normal" />
-                                    <el-option :label="$t('aiUI.name')" value="ai" />
-                                </el-select>
+                                <el-switch v-model="naming.combineTags" :aria-label="$t('aiUI.joint')" :disabled="locked || !plan.eligible || !naming.autoNameOnUpload" />
                             </el-form-item>
                         </el-form>
                         <div class="outcome" :class="'calls-'+plan.count" role="status">
@@ -260,11 +249,11 @@ export default {
     mixins: [unsavedSettings],
     name: 'SysCogAI', components: { AIImageTrial, FloatingSaveButton },
     data() { return {
-        tab: 'features', simulate: 'normal', trialBusy: false, open: { name: false, tags: false },
+        tab: 'features', trialBusy: false, open: { name: false, tags: false },
         settings: null, loading: true, saving: false, testing: '', loadError: '', prompt: '', defaultPrompt: '', vocabulary: '', canStoreCredentials: false, providerDialogVisible: false, modelDialogVisible: false, providerDraft: null, modelDraft: null, editingProvider: false, editingModel: false }; },
     computed: {
         locked() { return this.saving || !!this.testing || this.trialBusy; },
-        plan() { return uploadPlan(this.settings, this.simulate === 'ai'); },
+        plan() { return uploadPlan(this.settings); },
         warning() {
             if (!this.visionModels.length) return this.$t('aiUI.firstUse');
             if (this.settings.defaultVisionModelId && !this.availableVisionModels.some(m => m.id === this.settings.defaultVisionModelId)) return this.$t('aiUI.unavailable');
@@ -327,7 +316,7 @@ export default {
             this.vocabulary = config.capabilities['image.tags'].preferredTags.join(', ');
             config.capabilities['image.tags'].autoTagOnUpload = config.capabilities['image.tags'].autoTagOnUpload === true;
             config.capabilities['image.name'] = {
-                enabled: false, autoNameOnUpload: false, modelId: '', prompt: '', timeout: 10000, maxRetries: 2, fallbackNameType: 'default',
+                enabled: false, autoNameOnUpload: false, modelId: '', prompt: '', timeout: 10000, maxRetries: 2,
                 language: 'auto', maxLength: 48, lowercase: true, combineTags: true, ...config.capabilities['image.name']
             };
             config.defaultVisionModelId ??= '';
@@ -495,7 +484,7 @@ export default {
 .cap h4 { margin: 0; }
 .basic-fields { grid-template-columns: minmax(125px, .5fr) minmax(220px, 1fr); }
 .basic .basic-fields { grid-template-columns: minmax(125px, 180px) minmax(245px, 400px) minmax(0, 1fr); }
-.plan-fields { align-items: center; }
+.plan-fields { align-items: center; grid-template-columns: minmax(150px, .4fr) minmax(0, 1fr); }
 .ai-tip, .hint, .outcome { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .ai-tip, .hint { color: var(--el-text-color-regular); margin: 0 0 16px; }
 .basic .ai-tip { margin: 0; align-self: center; padding: 10px 14px; border-radius: 8px; background: var(--el-fill-color-light); }

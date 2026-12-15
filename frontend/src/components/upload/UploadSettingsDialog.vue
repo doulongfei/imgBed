@@ -65,7 +65,7 @@
                 <el-radio-group :model-value="uploadNameType" @update:model-value="$emit('update:uploadNameType', $event)" class="radio-card-group grid-2x2 naming-options">
                     <el-radio label="default" class="radio-card">
                         <font-awesome-icon icon="cog" class="radio-icon"/>
-                        <span>{{ $t(autoNaming ? 'uploadSettings.aiDefault' : 'uploadSettings.namingDefault') }}</span>
+                        <span>{{ $t('uploadSettings.namingDefault') }}</span>
                     </el-radio>
                     <el-radio label="index" class="radio-card">
                         <font-awesome-icon icon="hashtag" class="radio-icon"/>
@@ -79,13 +79,9 @@
                         <font-awesome-icon icon="compress-alt" class="radio-icon"/>
                         <span>{{ $t('uploadSettings.namingShort') }}</span>
                     </el-radio>
-                    <el-radio label="ai" :disabled="!namingAvailable" class="radio-card ai-naming">
-                        <font-awesome-icon icon="file-signature" class="radio-icon"/>
-                        <span>{{ $t('uploadSettings.namingAI') }}</span>
-                    </el-radio>
                 </el-radio-group>
-                <p class="naming-note">{{ $t(autoNaming ? 'uploadSettings.autoNameNotice' : namingAvailable ? 'uploadSettings.aiPrivacy' : 'uploadSettings.aiUnavailable') }}
-                    <template v-if="$store?.getters?.userConfig?.aiAutoTagOnUpload">{{ $t('uploadSettings.autoTagNotice') }}</template>
+                <p v-if="autoNaming || autoTagging" class="naming-note">
+                    {{ $t(autoNaming ? (autoTagging ? 'uploadSettings.autoBothNotice' : 'uploadSettings.autoNameNotice') : 'uploadSettings.autoTagNotice') }}
                 </p>
             </div>
         </div>
@@ -286,8 +282,8 @@ export default {
         }
     },
     computed: {
-        namingAvailable() { return !!this.$store?.getters?.userConfig?.aiNamingAvailable },
-        autoNaming() { return this.namingAvailable && this.$store?.getters?.userConfig?.aiAutoNameOnUpload === true },
+        autoNaming() { return this.$store?.getters?.userConfig?.aiAutoNameOnUpload === true },
+        autoTagging() { return this.$store?.getters?.userConfig?.aiAutoTagOnUpload === true },
         // 保存的选择已不在可选项中时显示默认值
         selectedExpire() {
             return resolveUploadExpire(this.fileExpiry, this.expire)
@@ -313,7 +309,6 @@ export default {
 <style src="@/styles/settings-dialog.css"></style>
 <style scoped>
 .naming-note { margin: 6px 0 0; font-size: 12px; line-height: 1.5; text-align: center; color: var(--el-text-color-secondary); }
-.naming-options .ai-naming { grid-column: 1 / -1; justify-self: center; max-width: calc(50% - 4px); }
 .channel-type-setting {
     flex-direction: column;
     align-items: stretch;
