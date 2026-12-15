@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/utils/fetchWithAuth', () => ({ default: vi.fn() }));
 import fetchWithAuth from '@/utils/fetchWithAuth';
-import { suggestFilename, apiJSON, applyTagSuggestions, generateTagSuggestions, makeImagePreview } from '@/utils/aiTags';
+import { suggestFilename, apiJSON, aiErrorText, applyTagSuggestions, generateTagSuggestions, makeImagePreview } from '@/utils/aiTags';
+import zh from '@/locales/zh-CN.json';
+import en from '@/locales/en.json';
 import { nextTick } from 'vue';
 import { mountTemplate } from './helpers/renderTemplate';
 import AIImageTrial from '@/components/config/AIImageTrial.vue';
@@ -13,6 +15,20 @@ beforeEach(() => {
 });
 
 describe('AI requests and suggestions', () => {
+    it('shows the provider status and localized diagnostics instead of a gateway error', async () => {
+        for (const locale of [zh, en]) {
+            for (const code of ['PROVIDER_REQUEST', 'PROVIDER_MODEL', 'PROVIDER_QUOTA', 'PROVIDER_RATE_LIMIT', 'PROVIDER_AUTH', 'PROVIDER_FORBIDDEN']) {
+                expect(locale.aiErrors[code]).toBeTruthy();
+            }
+            const error = { code: 'PROVIDER_REQUEST', details: { status: 400, code: 'unsupported_parameter' } };
+            fetchWithAuth.mockResolvedValueOnce(Response.json({ error }, { status: 422 }));
+            const result = await apiJSON('/api/manage/ai/test').catch(e => e);
+            const lookup = key => locale.aiErrors[key.split('.')[1]];
+            const message = aiErrorText(result, (key, vars) => lookup(key).replace('{status}', vars?.status), lookup);
+            expect(message).toContain('HTTP 400');
+            expect(message).toContain('unsupported_parameter');
+        }
+    });
     it('suggests a display name without changing the object key or writing metadata', async () => {
         const file = { name: 'original/a.png', metadata: { FileName: 'Test.PNG' } };
         fetchWithAuth.mockResolvedValueOnce(Response.json({ results: [{ fileId: file.name, stem: '蓝天' }] }));

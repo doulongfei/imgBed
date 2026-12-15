@@ -1,3 +1,4 @@
+import { callOpenAICompatible } from '../functions/utils/ai/providers/openaiCompatible.js';
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import { loadFunction, memoryDatabase } from './helpers/loadFunction.js';
@@ -78,4 +79,65 @@ describe('AI tagging', () => {
         assert.deepEqual((await db.getWithMetadata('photo.png')).metadata.Tags, ['existing']);
     });
 
+});
+
+describe('OpenAI chat requests and trial diagnostics', () => {
+    const invoke = (fetcher, model = 'gpt-6-luna', host = 'api.openai.com', image) =>
+        callOpenAICompatible({
+            provider: { baseUrl: 'https://' + host + '/v1' },
+            model: { model, structuredOutput: 'json', maxOutputTokens: 256 },
+            prompt: 'Reply in JSON', apiKey: 'fake-secret', image, fetcher
+        });
+
+    it('uses one token limit, preserves vision input and keeps legacy servers compatible', async () => {
+        for (const [model, host, effort] of [
+            ['gpt-6-luna', 'api.openai.com', 'none'],
+            ['gpt-6.3-astra', 'api.openai.com', 'low'],
+            ['gpt-5-mini', 'api.openai.com', undefined],
+            ['gpt-6-luna', 'api.openai.com.example.org', undefined]
+        ]) {
+            for (const image of [undefined, 'data:image/jpeg;base64,AA==']) {
+                let calls = 0;
+                await invoke(async (url, init) => {
+                    calls++;
+                    assert.equal(url, 'https://' + host + '/v1/chat/completions');
+                    assert.equal(init.redirect, 'manual');
+                    const body = JSON.parse(init.body);
+                    const official = host === 'api.openai.com';
+                    assert.equal(body.max_completion_tokens, official ? 256 : undefined);
+                    assert.equal(body.max_tokens, official ? undefined : 256);
+                    assert.equal(body.reasoning_effort, effort);
+                    assert.equal(body.response_format?.type, image ? 'json_object' : undefined);
+                    if (image) assert.equal(body.messages[0].content[1].image_url.url, image);
+                    return Response.json({ choices: [{ message: { content: 'OK' } }] });
+                }, model, host, image);
+                assert.equal(calls, 1);
+            }
+        }
+    });
+
+    it('retains actionable errors as JSON without echoing credentials or upstream messages', async () => {
+        for (const [status, code, expected] of [
+            [400, 'unsupported_parameter', 'PROVIDER_REQUEST'],
+            [401, 'invalid_api_key', 'PROVIDER_AUTH'],
+            [403, 'forbidden', 'PROVIDER_FORBIDDEN'],
+            [404, 'model_not_found', 'PROVIDER_MODEL'],
+            [429, 'insufficient_quota', 'PROVIDER_QUOTA'],
+            [429, 'rate_limit_exceeded', 'PROVIDER_RATE_LIMIT'],
+            [503, 'unavailable', 'PROVIDER_ERROR']
+        ]) {
+            const upstream = () => Response.json({ error: { code, type: 'fake-secret', message: 'private text' } },
+                { status, headers: { 'x-request-id': 'fake-secret' } });
+            const route = await loadFunction('functions/api/manage/ai/test.js', {
+                ...responses, getAIConfig: async () => ({}),
+                createAIContext: () => ({ invoke: () => invoke(upstream) })
+            });
+            const res = await route.onRequestPost(createContext('https://example.org/api/manage/ai/test', { method: 'POST', body: '{}' }));
+            assert.equal(res.status, status === 429 ? 429 : 422);
+            const data = await res.json();
+            assert.equal(data.error.code, expected);
+            if (status !== 403) assert.deepEqual(data.error.details, { status, code });
+            assert.doesNotMatch(JSON.stringify(data), /fake-secret|private text/);
+        }
+    });
 });
