@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/utils/fetchWithAuth', () => ({ default: vi.fn() }));
 import fetchWithAuth from '@/utils/fetchWithAuth';
 import { suggestFilename, apiJSON, applyTagSuggestions, generateTagSuggestions, makeImagePreview } from '@/utils/aiTags';
+import { nextTick } from 'vue';
+import { mountTemplate } from './helpers/renderTemplate';
+import AIImageTrial from '@/components/config/AIImageTrial.vue';
 import SysCogAI from '@/components/config/SysCogAI.vue';
 
 beforeEach(() => {
@@ -124,6 +127,44 @@ describe('AI settings and upload plans', () => {
             'image.name':{ enabled:true,modelId:'',combineTags:true },
             'image.tags':{ enabled:true,modelId:'',autoTagOnUpload:true }
         }
+    });
+    it('keeps a single save action and the same unsaved draft across all AI tabs', async () => {
+        const draft = config();
+        draft.capabilities['image.tags'].preferredTags = [];
+        Object.assign(draft, { execution: {}, defaults: { tagPrompt: 'default' }, promptOverrides: {} });
+        const page = mountTemplate({
+            ...SysCogAI, mounted() { this.setConfig(draft); this.loading = false; }
+        }, 'src/components/config/SysCogAI.vue');
+        try {
+            await nextTick();
+            const save = '[data-stub="FloatingSaveButton"]';
+            expect(page.findAll(save)).toHaveLength(1);
+            expect(page.vm.hasUnsavedChanges).toBe(false);
+            page.vm.naming.maxLength = 32;
+            for (const tab of [1, 2, 0]) {
+                page.findAll('.ai-tabs button')[tab].click();
+                await nextTick();
+                expect(page.findAll('.ai-tabs button')[tab].getAttribute('aria-pressed')).toBe('true');
+                expect(page.find(save).getAttribute('dirty')).toBe('true');
+                expect(page.vm.naming.maxLength).toBe(32);
+            }
+            page.vm.trialBusy = true;
+            await nextTick();
+            page.find(save).click();
+            expect(fetchWithAuth).not.toHaveBeenCalled();
+        } finally { page.unmount(); }
+    });
+    it('accepts a dropped image without sending it, and clears it on invalid replacement', () => {
+        const page = mountTemplate(AIImageTrial, 'src/components/config/AIImageTrial.vue', { props: { draft: config() } });
+        try {
+            const drop = file => page.find('.drop').dispatchEvent(Object.assign(new Event('drop'), { dataTransfer: { files: [file] } }));
+            drop(new File(['thumb'], 'test.png', { type: 'image/png' }));
+            expect(page.vm.file.name).toBe('test.png');
+            drop(new File(['invalid'], 'other.txt', { type: 'text/plain' }));
+            expect(page.vm.file).toBeNull();
+            expect(page.vm.error).toBe('aiUI.badFile');
+            expect(fetchWithAuth).not.toHaveBeenCalled();
+        } finally { page.unmount(); }
     });
     it('predicts uploaded image behavior for both, tags, naming and disabled states',()=>{
         const c = config();

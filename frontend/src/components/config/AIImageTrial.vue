@@ -1,17 +1,24 @@
 <template>
     <section class="trial">
-        <h3>{{ $t('aiUI.trial') }}</h3>
+        <h4>{{ $t('aiUI.trial') }}</h4>
         <p>{{ $t('aiUI.trialHint') }}</p>
+        <input ref="input" hidden type="file" accept="image/jpeg,image/webp,image/png" @change="pick" />
+        <button type="button" class="drop" :disabled="busy || disabled" :class="{ dragging }"
+            @click="$refs.input.click()" @dragover.prevent="dragging=true" @dragleave="dragging=false"
+            @drop.prevent="dragging=false; selectFile($event.dataTransfer.files[0])">
+            <img v-if="file" :src="url" alt="" />
+            <el-icon v-else><UploadFilled /></el-icon>
+            <strong v-if="file">{{ file.name }}</strong>
+            <span>{{ $t('aiUI.drop') }}</span>
+        </button>
         <div class="trial-tools">
-            <input ref="input" hidden type="file" accept="image/jpeg,image/webp,image/png" @change="pick" />
-            <el-button :disabled="busy" @click="$refs.input.click()">{{ $t('aiUI.pick') }}</el-button>
-            <el-select v-model="mode" :aria-label="$t('aiUI.trial')" :disabled="busy" @change="clearResult">
+            <span>{{ $t('aiUI.trialMode') }}</span>
+            <el-select v-model="mode" :aria-label="$t('aiUI.trialMode')" :disabled="busy" @change="clearResult">
                 <el-option v-for="key in ['both','name','tags']" :key="key" :label="$t('aiUI.'+key)" :value="key"/>
             </el-select>
             <el-button type="primary" :loading="busy" :disabled="!file || !ready || disabled" @click="run">{{ $t('aiUI.run') }}</el-button>
             <el-button v-if="busy" @click="cancel">{{ $t('sysAI.cancel') }}</el-button>
         </div>
-        <div v-if="file" class="source"><img :src="url" alt=""/><span>{{ file.name }}</span></div>
         <p v-if="!ready">{{ $t('aiUI.selectFirst') }}</p>
         <p v-else>{{ $t('aiUI.target') }} {{ targets.join(' · ') }}</p>
         <el-alert v-if="error" :title="error" type="error" :closable="false" />
@@ -36,7 +43,7 @@ function toDataURL(file) {
 export default {
     props: { draft: { type: Object, required: true }, disabled: Boolean },
     emits: ['busy'],
-    data() { return { mode: 'both', file: null, url: '', busy: false, controller: null, result: null, error: '' }; },
+    data() { return { mode: 'both', dragging: false, file: null, url: '', busy: false, controller: null, result: null, error: '' }; },
     computed: {
         plan() { return uploadPlan(this.draft, true); },
         ready() { return (this.mode === 'tags' || this.plan.canName) && (this.mode === 'name' || this.plan.canTag); },
@@ -53,12 +60,14 @@ export default {
         cancel() { this.controller?.abort(); },
         clearResult() { this.result = null; this.error = ''; },
         pick(event) {
+            this.selectFile(event.target.files?.[0]);
+            event.target.value = '';
+        },
+        selectFile(file) {
+            if (!file || this.busy || this.disabled) return;
             this.clearResult();
             URL.revokeObjectURL(this.url);
             this.file = null;
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (!file) return;
             if (!['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size > 12 * 1024 * 1024) {
                 this.error = this.$t('aiUI.badFile'); return;
             }
@@ -93,13 +102,35 @@ export default {
 </script>
 <style scoped>
 .trial { text-align:left; overflow-wrap:anywhere; }
-.trial h3 { margin:0; font-size:17px; }
+.trial h4 { margin: 0 0 16px; padding-bottom: 8px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.drop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 116px;
+    margin: 16px 0;
+    padding: 16px;
+    color: var(--el-text-color-regular);
+    background: var(--el-fill-color-blank);
+    border: 1px dashed var(--el-border-color-darker);
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 14px;
+}
+.drop:not(:disabled):is(:hover, .dragging) { border-color: var(--el-color-primary); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.drop:disabled { cursor: wait; }
+.drop > * { pointer-events: none; max-width: 100%; overflow-wrap: anywhere; }
+.drop .el-icon { font-size: 30px; }
+.drop img { max-height: 96px; object-fit: contain; }
+.trial-tools { font-size: 14px; }
 .trial p,.result { font-size:13px; line-height:1.65; color:var(--el-text-color-regular); }
-.trial-tools,.source,.result { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.trial-tools,.result { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
 .trial-tools .el-button { margin:0; }
 .trial-tools .el-select { width:180px; max-width:100%; }
-.source,.result { margin-top:14px; font-size:14px; }
-.source img { width:70px; height:60px; border-radius:8px; object-fit:contain; background:var(--el-fill-color); }
+.result { margin-top:14px; font-size:14px; }
 .result { background:var(--el-color-primary-light-9); padding:12px; border-radius:10px; }
 .result .el-tag { margin:2px 4px; }
 @media(max-width:600px){.trial-tools .el-select {width:100%;}}

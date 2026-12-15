@@ -1,94 +1,96 @@
 <template>
     <div class="ai-settings" v-loading="loading">
         <div v-if="settings" class="ai-shell">
-            <header class="ai-heading">
-                <h2>{{ $t('sysAI.title') }}</h2>
-                <div class="controls">
-                    <span class="unsaved" v-if="hasUnsavedChanges">{{ $t('aiUI.unsaved') }}</span>
-                    <label>{{ $t('sysAI.enable') }} <el-switch v-model="settings.enabled" :disabled="locked" /></label>
-                    <el-button type="primary" class="ai-save" :class="{dirty:hasUnsavedChanges}" :loading="saving" :disabled="locked" @click="save">{{ $t('aiUI.save') }}</el-button>
-                </div>
-            </header>
+            <h3 class="first-title">{{ $t('sysAI.title') }}</h3>
             <nav class="ai-tabs" :aria-label="$t('sysAI.title')">
                 <button v-for="item in ['features','resources','advanced']" :key="item" :aria-pressed="tab===item" :disabled="locked" @click="tab=item">{{ $t('aiUI.'+item) }}</button>
             </nav>
-            <div v-show="tab === 'features'">
-                <div class="surface default-model">
-                    <strong>{{ $t('aiUI.defaultModel') }}</strong>
-                    <el-select v-model="settings.defaultVisionModelId" clearable :value-on-clear="''" :disabled="locked" :aria-label="$t('aiUI.defaultModel')" :placeholder="$t('aiUI.notSet')">
-                        <el-option v-for="m in visionModels" :key="m.id" :label="modelLabel(m)" :value="m.id" :disabled="!isModelAvailable(m)" />
-                    </el-select>
-                    <el-button link type="primary" :disabled="locked" @click="tab='resources'">{{ $t(visionModels.length ? 'aiUI.manage' : 'aiUI.setup') }} →</el-button>
-                </div>
-                <div v-if="warning" class="ai-tip" :class="{warn:settings.enabled}" role="status">{{ warning }}</div>
-                <div class="features">
-                    <section v-for="key in ['name','tags']" :key="key" class="surface feature" :class="'feature-'+key">
-                        <div class="cap">
-                            <div class="group">
-                                <span class="glyph"><el-icon><EditPen v-if="key==='name'" /><PriceTag v-else /></el-icon></span>
-                                <h3>{{ $t('aiUI.'+key) }}</h3>
+            <div v-show="tab==='features'" class="settings-grid">
+                <section class="surface basic wide">
+                    <h4 class="second-title">{{ $t('aiUI.basic') }}</h4>
+                    <el-form label-position="top" class="basic-fields" :disabled="locked" @submit.prevent>
+                        <el-form-item :label="$t('sysAI.enable')">
+                            <el-switch v-model="settings.enabled" />
+                        </el-form-item>
+                        <el-form-item class="default-model" :label="$t('aiUI.defaultModel')">
+                            <el-button class="manage-models" link type="primary" @click="tab='resources'">{{ $t(visionModels.length ? 'aiUI.manage' : 'aiUI.setup') }} →</el-button>
+                            <el-select v-model="settings.defaultVisionModelId" clearable :value-on-clear="''" :aria-label="$t('aiUI.defaultModel')" :placeholder="$t('aiUI.notSet')">
+                                <el-option v-for="m in visionModels" :key="m.id" :label="modelLabel(m)" :value="m.id" :disabled="!isModelAvailable(m)" />
+                            </el-select>
+                        </el-form-item>
+                        <p v-if="warning" class="ai-tip" :class="{warn:settings.enabled}" role="status">{{ warning }}</p>
+                    </el-form>
+                </section>
+                <section v-for="key in ['name','tags']" :key="key" class="surface feature" :class="'feature-'+key">
+                    <div class="second-title cap">
+                        <h4>{{ $t('aiUI.'+key) }}</h4>
+                        <el-switch v-model="settings.capabilities['image.'+key].enabled" :disabled="locked" :aria-label="$t('aiUI.'+key)" />
+                    </div>
+                    <button class="fold" :aria-expanded="open[key]" :aria-controls="'details-'+key" @click="open[key]=!open[key]">
+                        {{ summary(key) }}<el-icon><ArrowDown /></el-icon>
+                    </button>
+                    <div class="feature-body" :class="{expanded:open[key]}" :id="'details-'+key">
+                        <p class="hint">{{ $t('aiUI.'+key+'Hint') }}</p>
+                        <el-form label-position="top" class="field-grid" :disabled="locked" @submit.prevent>
+                            <el-form-item :label="$t('aiUI.visionModel')">
+                                <el-select v-model="settings.capabilities['image.'+key].modelId" :aria-label="$t('aiUI.visionModel')" :empty-values="[null,undefined]" :value-on-clear="''" :placeholder="$t('aiUI.inherit')">
+                                    <el-option :label="$t('aiUI.inherit')" value="" />
+                                    <el-option v-for="m in visionModels" :key="m.id" :label="modelLabel(m)" :value="m.id" :disabled="!isModelAvailable(m)" />
+                                </el-select>
+                            </el-form-item>
+                            <el-form-item :label="$t(key==='name'?'sysAI.nameLanguage':'sysAI.language')">
+                                <el-select v-model="settings.capabilities['image.'+key].language" :aria-label="$t(key==='name'?'sysAI.nameLanguage':'sysAI.language')">
+                                    <el-option v-if="key==='name'" :label="$t('sysAI.autoLanguage')" value="auto" />
+                                    <el-option label="中文" value="zh-CN" /><el-option label="English" value="en" />
+                                </el-select>
+                            </el-form-item>
+                            <template v-if="key==='name'">
+                                <el-form-item :label="$t('sysAI.maxLength')"><el-input-number v-model="naming.maxLength" :min="8" :max="80" /></el-form-item>
+                                <el-form-item :label="$t('sysAI.fallback')">
+                                    <el-select v-model="naming.fallbackNameType" :aria-label="$t('sysAI.fallback')">
+                                        <el-option v-for="type in ['default','index','origin','short']" :key="type" :value="type" :label="$t('uploadSettings.naming' + type[0].toUpperCase() + type.slice(1))" />
+                                    </el-select>
+                                </el-form-item>
+                                <details class="wide"><summary>{{ $t('aiUI.nameOptions') }}</summary>
+                                    <el-form-item :label="$t('sysAI.lowercase')"><el-switch v-model="naming.lowercase" /></el-form-item>
+                                    <el-form-item :label="$t('aiUI.perTry')"><el-input-number v-model="nameSeconds" :min="1" :max="20" /></el-form-item>
+                                    <el-form-item :label="$t('sysAI.attempts')"><el-input-number v-model="naming.maxRetries" :min="1" :max="3" /></el-form-item>
+                                    <el-form-item class="prompt" :label="$t('sysAI.namePrompt')"><el-input v-model="naming.prompt" type="textarea" :rows="4" maxlength="2000" show-word-limit :placeholder="$t('sysAI.promptExample')" /></el-form-item>
+                                    <el-button link type="primary" @click="naming.prompt=''">{{ $t('aiUI.restore') }}</el-button>
+                                </details>
+                            </template>
+                            <template v-else>
+                                <el-form-item :label="$t('aiUI.tagLimit')"><el-input-number v-model="tagging.maxTags" :min="1" :max="10" /></el-form-item>
+                                <el-form-item :label="$t('aiUI.auto')"><el-switch v-model="tagging.autoTagOnUpload" :disabled="!tagging.enabled" /></el-form-item>
+                                <details class="wide"><summary>{{ $t('aiUI.tagOptions') }}</summary>
+                                    <el-form-item class="prompt" :label="$t('sysAI.vocabulary')"><el-input v-model="vocabulary" type="textarea" :rows="2" :placeholder="$t('sysAI.vocabularyHint')" /></el-form-item>
+                                    <el-form-item class="prompt" :label="$t('aiUI.tagPrompt')"><el-input v-model="prompt" type="textarea" :rows="6" maxlength="8000" show-word-limit /></el-form-item>
+                                    <p class="hint">{{ $t('sysAI.promptHint') }} <code v-pre>{language} {maxTags} {preferredTags}</code></p>
+                                    <el-button link type="primary" @click="prompt=defaultPrompt">{{ $t('aiUI.restore') }}</el-button>
+                                </details>
+                            </template>
+                        </el-form>
+                    </div>
+                </section>
+                <section class="surface plan wide">
+                    <h4 class="second-title">{{ $t('aiUI.plan') }}</h4>
+                    <div class="plan-fields">
+                        <el-form label-position="top" class="basic-fields" @submit.prevent>
+                            <el-form-item :label="$t('aiUI.joint')">
+                                <el-switch v-model="naming.combineTags" :disabled="locked || !plan.eligible" />
+                            </el-form-item>
+                            <el-form-item :label="$t('aiUI.simulate')">
+                                <el-select v-model="simulate">
+                                    <el-option :label="$t('aiUI.name')" value="ai" />
+                                    <el-option :label="$t('aiUI.normal')" value="normal" />
+                                </el-select>
+                            </el-form-item>
+                        </el-form>
+                        <div class="outcome" :class="'calls-'+plan.count" role="status">
+                            <span class="badge">{{ $t('aiUI.requests',{n:plan.count}) }}</span>
+                            <div><strong>{{ $t('aiUI.'+plan.kind) }}</strong>
+                                <p class="hint">{{ $t('aiUI.'+plan.reason) }} {{ plan.count ? $t(settings.imageInput.allowOriginalFallback && tagging.enabled && tagging.autoTagOnUpload ? 'aiUI.originalNotice' : 'aiUI.thumbNotice') : '' }}</p>
                             </div>
-                            <el-switch v-model="settings.capabilities['image.'+key].enabled" :disabled="locked" :aria-label="$t('aiUI.'+key)" />
-                        </div>
-                        <button class="fold" :aria-expanded="open[key]" @click="open[key]=!open[key]">{{ summary(key) }}<el-icon><ArrowDown /></el-icon></button>
-                        <div class="feature-body" :class="{expanded:open[key]}">
-                            <p class="hint">{{ $t('aiUI.'+key+'Hint') }}</p>
-                            <el-form :disabled="locked">
-                                <label class="ai-field">{{ $t('aiUI.visionModel') }}
-                                    <el-select v-model="settings.capabilities['image.'+key].modelId" :aria-label="$t('aiUI.visionModel')" :empty-values="[null,undefined]" :value-on-clear="''" :placeholder="$t('aiUI.inherit')">
-                                        <el-option :label="$t('aiUI.inherit')" value="" />
-                                        <el-option v-for="m in visionModels" :key="m.id" :label="modelLabel(m)" :value="m.id" :disabled="!isModelAvailable(m)" />
-                                    </el-select>
-                                </label>
-                                <label class="ai-field">{{ $t(key==='name'?'sysAI.nameLanguage':'sysAI.language') }}
-                                    <el-select v-model="settings.capabilities['image.'+key].language" :aria-label="$t(key==='name'?'sysAI.nameLanguage':'sysAI.language')">
-                                        <el-option v-if="key==='name'" :label="$t('sysAI.autoLanguage')" value="auto" />
-                                        <el-option label="中文" value="zh-CN" /><el-option label="English" value="en" />
-                                    </el-select>
-                                </label>
-                                <template v-if="key==='name'">
-                                    <label class="ai-field">{{ $t('sysAI.maxLength') }}<el-input-number v-model="naming.maxLength" :min="8" :max="80" /></label>
-                                    <label class="ai-field">{{ $t('sysAI.fallback') }}
-                                        <el-select v-model="naming.fallbackNameType" :aria-label="$t('sysAI.fallback')">
-                                            <el-option v-for="type in ['default','index','origin','short']" :key="type" :value="type" :label="$t('uploadSettings.naming' + type[0].toUpperCase() + type.slice(1))" />
-                                        </el-select>
-                                    </label>
-                                    <details><summary>{{ $t('aiUI.nameOptions') }}</summary>
-                                        <label class="ai-field">{{ $t('sysAI.lowercase') }}<el-switch v-model="naming.lowercase" /></label>
-                                        <label class="ai-field">{{ $t('aiUI.perTry') }}<el-input-number v-model="nameSeconds" :min="1" :max="20" /></label>
-                                        <label class="ai-field">{{ $t('sysAI.attempts') }}<el-input-number v-model="naming.maxRetries" :min="1" :max="3" /></label>
-                                        <div class="ai-label">{{ $t('sysAI.namePrompt') }}</div>
-                                        <el-input v-model="naming.prompt" type="textarea" :rows="4" maxlength="2000" show-word-limit :placeholder="$t('sysAI.promptExample')" />
-                                        <el-button link type="primary" @click="naming.prompt=''">{{ $t('aiUI.restore') }}</el-button>
-                                    </details>
-                                </template>
-                                <template v-else>
-                                    <label class="ai-field">{{ $t('aiUI.tagLimit') }}<el-input-number v-model="tagging.maxTags" :min="1" :max="10" /></label>
-                                    <label class="ai-field">{{ $t('aiUI.auto') }}<el-switch v-model="tagging.autoTagOnUpload" :disabled="!tagging.enabled" /></label>
-                                    <details><summary>{{ $t('aiUI.tagOptions') }}</summary>
-                                        <div class="ai-label">{{ $t('sysAI.vocabulary') }}</div>
-                                        <el-input v-model="vocabulary" type="textarea" :rows="2" :placeholder="$t('sysAI.vocabularyHint')" />
-                                        <div class="ai-label">{{ $t('aiUI.tagPrompt') }}</div>
-                                        <el-input v-model="prompt" type="textarea" :rows="6" maxlength="8000" show-word-limit />
-                                        <p class="hint">{{ $t('sysAI.promptHint') }} <code v-pre>{language} {maxTags} {preferredTags}</code></p>
-                                        <el-button link type="primary" @click="prompt=defaultPrompt">{{ $t('aiUI.restore') }}</el-button>
-                                    </details>
-                                </template>
-                            </el-form>
-                        </div>
-                    </section>
-                </div>
-                <section class="surface plan">
-                    <div class="cap"><h3>{{ $t('aiUI.plan') }}</h3><label>{{ $t('aiUI.joint') }} <el-switch v-model="naming.combineTags" :disabled="locked||!plan.eligible" /></label></div>
-                    <label class="ai-field">{{ $t('aiUI.simulate') }}
-                        <el-select v-model="simulate" :aria-label="$t('aiUI.simulate')">
-                            <el-option :label="$t('aiUI.name')" value="ai" /><el-option :label="$t('aiUI.normal')" value="normal" />
-                        </el-select>
-                    </label>
-                    <div class="outcome" :class="'calls-'+plan.count" role="status">
-                        <span class="badge">{{ $t('aiUI.requests',{n:plan.count}) }}</span>
-                        <div><strong>{{ $t('aiUI.'+plan.kind) }}</strong>
-                            <p class="hint">{{ $t('aiUI.'+plan.reason) }} {{ plan.count ? $t(settings.imageInput.allowOriginalFallback && tagging.enabled && tagging.autoTagOnUpload ? 'aiUI.originalNotice' : 'aiUI.thumbNotice') : '' }}</p>
                         </div>
                     </div>
                 </section>
@@ -115,6 +117,17 @@
                                 <div class="card-info"><font-awesome-icon icon="shield-alt" /><span>{{ keyPreview(provider) }}</span></div>
                             </div>
                             <div class="card-actions">
+                                <el-dropdown trigger="click" :disabled="locked || !provider.enabled || !providerModels(provider.id).length" @command="testModel">
+                                    <el-button type="primary" text size="small" :disabled="locked || !provider.enabled || !providerModels(provider.id).length"
+                                        :title="$t(providerModels(provider.id).length ? 'aiUI.textOnly' : 'aiUI.needModel')">
+                                        <font-awesome-icon icon="link" />{{ $t('sysAI.test') }}<el-icon><ArrowDown /></el-icon>
+                                    </el-button>
+                                    <template #dropdown>
+                                        <el-dropdown-menu>
+                                            <el-dropdown-item v-for="model in providerModels(provider.id)" :key="model.id" :command="model">{{ model.model }}</el-dropdown-item>
+                                        </el-dropdown-menu>
+                                    </template>
+                                </el-dropdown>
                                 <el-button type="primary" text size="small" :disabled="locked" @click="openProvider(provider)"><font-awesome-icon icon="edit" />{{ $t('sysAI.edit') }}</el-button>
                                 <el-button type="danger" text size="small" :disabled="locked" @click="removeProvider(provider.id)"><font-awesome-icon icon="trash-alt" />{{ $t('sysAI.remove') }}</el-button>
                             </div>
@@ -154,26 +167,43 @@
                 </div>
                 <AIImageTrial class="surface" :draft="editableSettings" :disabled="saving||!!testing" @busy="trialBusy=$event" />
             </section>
-            <div v-show="tab==='advanced'" class="advanced">
-                <el-form :disabled="locked">
-                    <section class="surface">
-                        <h3>{{ $t('aiUI.exec') }}</h3><p class="hint">{{ $t('aiUI.execHint') }}</p>
-                        <label class="ai-field">{{ $t('aiUI.providerTimeout') }}<el-input-number v-model="providerSeconds" :min="1" :max="20" /></label>
-                        <label class="ai-field">{{ $t('aiUI.deadline') }}<el-input-number v-model="deadlineSeconds" :min="5" :max="25" /></label>
-                        <label class="ai-field">{{ $t('aiUI.perTry') }}<el-input-number v-model="nameSeconds" :min="1" :max="20" /></label>
-                        <label class="ai-field">{{ $t('sysAI.attempts') }}<el-input-number v-model="naming.maxRetries" :min="1" :max="3" /></label>
-                        <label class="ai-field">{{ $t('sysAI.batchSize') }}<el-input-number v-model="settings.execution.maxBatchSize" :min="1" :max="3" /></label>
-                        <label class="ai-field">{{ $t('sysAI.concurrency') }}<el-input-number v-model="settings.execution.concurrency" :min="1" :max="2" /></label>
-                    </section>
-                    <section class="surface">
-                        <h3>{{ $t('aiUI.input') }}</h3><p class="hint">{{ $t('aiUI.inputHint') }}</p>
-                        <label class="ai-field">{{ $t('aiUI.edge') }}<el-input-number v-model="settings.imageInput.maxEdge" :min="256" :max="1024" :step="64" /></label>
-                        <label class="ai-field">{{ $t('aiUI.quality') }}<el-input-number v-model="settings.imageInput.quality" :min="20" :max="90" :step="5" /></label>
-                        <label class="ai-field">{{ $t('aiUI.original') }}<el-switch v-model="settings.imageInput.allowOriginalFallback" /></label>
-                        <p class="hint">{{ $t('aiUI.originalHelp') }}</p>
-                    </section>
-                </el-form>
+            <div v-show="tab==='advanced'" class="advanced settings-grid">
+                <section class="surface">
+                    <h4 class="second-title">{{ $t('aiUI.exec') }}</h4>
+                    <p class="hint">{{ $t('aiUI.execHint') }}</p>
+                    <el-form label-position="top" class="field-grid" :disabled="locked" @submit.prevent>
+                        <el-form-item :label="$t('aiUI.providerTimeout')"><el-input-number v-model="providerSeconds" :min="1" :max="20" /></el-form-item>
+                        <el-form-item :label="$t('aiUI.deadline')"><el-input-number v-model="deadlineSeconds" :min="5" :max="25" /></el-form-item>
+                        <el-form-item :label="$t('aiUI.perTry')"><el-input-number v-model="nameSeconds" :min="1" :max="20" /></el-form-item>
+                        <el-form-item :label="$t('sysAI.attempts')"><el-input-number v-model="naming.maxRetries" :min="1" :max="3" /></el-form-item>
+                    </el-form>
+                </section>
+                <section class="surface">
+                    <h4 class="second-title">{{ $t('aiUI.batch') }}</h4>
+                    <el-form label-position="top" class="field-grid" :disabled="locked" @submit.prevent>
+                        <el-form-item :label="$t('sysAI.batchSize')"><el-input-number v-model="settings.execution.maxBatchSize" :min="1" :max="3" /></el-form-item>
+                        <el-form-item :label="$t('sysAI.concurrency')"><el-input-number v-model="settings.execution.concurrency" :min="1" :max="2" /></el-form-item>
+                    </el-form>
+                </section>
+                <section class="surface">
+                    <h4 class="second-title">{{ $t('aiUI.input') }}</h4>
+                    <p class="hint">{{ $t('aiUI.inputHint') }}</p>
+                    <el-form label-position="top" class="field-grid" :disabled="locked" @submit.prevent>
+                        <el-form-item :label="$t('aiUI.edge')"><el-input-number v-model="settings.imageInput.maxEdge" :min="256" :max="1024" :step="64" /></el-form-item>
+                        <el-form-item :label="$t('aiUI.quality')"><el-input-number v-model="settings.imageInput.quality" :min="20" :max="90" :step="5" /></el-form-item>
+                    </el-form>
+                </section>
+                <section class="surface">
+                    <h4 class="second-title">{{ $t('aiUI.privacy') }}</h4>
+                    <p class="hint">{{ $t('aiUI.originalHelp') }}</p>
+                    <el-form label-position="top" class="field-grid" :disabled="locked" @submit.prevent>
+                        <el-form-item :label="$t('aiUI.original')"><el-switch v-model="settings.imageInput.allowOriginalFallback" /></el-form-item>
+                    </el-form>
+                </section>
             </div>
+            <FloatingSaveButton :show="!loading" :loading="saving" :dirty="hasUnsavedChanges"
+                role="button" :tabindex="locked ? -1 : 0" :aria-disabled="locked" :aria-label="$t('aiUI.save')"
+                @click="save" @keydown.enter.prevent="save" @keydown.space.prevent="save" />
             <p v-if="$store?.getters?.userConfig?.previewKV" class="ai-preview" role="status">{{ $t('sysAI.preview') }}</p>
         </div>
         <el-alert v-else-if="loadError" :title="loadError" type="error" :closable="false" />
@@ -216,6 +246,7 @@
 </template>
 
 <script>
+import FloatingSaveButton from '@/components/FloatingSaveButton.vue';
 import AIImageTrial from './AIImageTrial.vue';
 import { uploadPlan } from '@/utils/aiSettings';
 import { apiJSON, aiErrorText } from '@/utils/aiTags';
@@ -224,7 +255,7 @@ const PROMPT_ID = 'builtin.image-tags.v1';
 const newId = prefix => prefix + (globalThis.crypto?.randomUUID?.().replace(/-/g, '') || Date.now().toString(36) + Math.random().toString(36).slice(2));
 export default {
     mixins: [unsavedSettings],
-    name: 'SysCogAI', components: { AIImageTrial },
+    name: 'SysCogAI', components: { AIImageTrial, FloatingSaveButton },
     data() { return {
         tab: 'features', simulate: 'ai', trialBusy: false, open: { name: false, tags: false },
         settings: null, loading: true, saving: false, testing: '', loadError: '', prompt: '', defaultPrompt: '', vocabulary: '', canStoreCredentials: false, providerDialogVisible: false, modelDialogVisible: false, providerDraft: null, modelDraft: null, editingProvider: false, editingModel: false }; },
@@ -308,6 +339,7 @@ export default {
             return config;
         },
         requiredRule(field) { return { required: true, whitespace: true, message: this.$t('sysAI.required', { field }), trigger: 'blur' }; },
+        providerModels(id) { return this.settings.models.filter(model => model.providerId === id); },
         providerName(id) { return this.settings.providers.find(provider => provider.id === id)?.name || id; },
         isModelAvailable(model) { return this.settings?.providers.some(provider => provider.id === model.providerId && provider.enabled) || false; },
         modelLabel(m) { return m.model + ' · ' + this.providerName(m.providerId); },
@@ -381,7 +413,7 @@ export default {
             finally { this.saving = false; }
         },
         async testModel(model) {
-            if (this.saving || this.testing || !this.isModelAvailable(model)) return;
+            if (this.locked || !this.isModelAvailable(model)) return;
             this.testing = model.id;
             try {
                 const result = await apiJSON('/api/manage/ai/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config: this.payload(), modelId: model.id }) });
@@ -394,91 +426,161 @@ export default {
 </script>
 
 <style scoped>
-.ai-settings.main-container { margin-top:8px; }
-.ai-heading { position:sticky; top:72px; z-index:12; border-radius:12px; padding:7px 0; background:var(--admin-container-bg-color); backdrop-filter:blur(18px); }
-.ai-preview { text-align:center; font-size:12px; color:var(--el-text-color-secondary); margin:20px 0 0; }
-.resources .ai-tip { margin:0 0 14px; }
-.ai-settings { min-height:500px; color:var(--el-text-color-primary); text-align:left; }
-.ai-shell { margin:auto; max-width:1040px; padding-bottom:20px; font-size:14px; line-height:1.55; }
-.ai-shell * { box-sizing:border-box; }
-.ai-shell h2,.ai-shell h3 { margin:0; font-size:17px; font-weight:600; }
-.ai-shell h2 { font-size:24px; }
-.ai-heading,.controls,.cap,.group,.ai-field,.default-model,.plan label,.controls label,.outcome,.ai-tabs { display:flex; align-items:center; gap:12px; }
-.ai-heading,.cap,.ai-field { justify-content:space-between; }
-.controls label,.plan .cap label {gap:9px;}
-.unsaved { color:var(--el-color-primary); font-size:12px; }
-.ai-save { position:relative; margin:0; border-radius:9px; }
-.ai-save.dirty:after { content:''; position:absolute; top:-4px; right:-4px; background:#ffac35; width:8px; height:8px; border-radius:50%; border:2px solid var(--el-bg-color); }
-.ai-tabs { gap:28px; margin:12px 0 16px; border-bottom:1px solid var(--el-border-color); }
-.ai-tabs button,.fold { font:inherit; cursor:pointer; background:none; padding:9px 2px; color:var(--el-text-color-regular); border:none; border-bottom:3px solid transparent; }
-.ai-tabs button[aria-pressed=true] { color:var(--el-color-primary); font-weight:600; border-color:currentColor; }
-.ai-tabs button:disabled { cursor:wait; }
-.surface { background:var(--glass-bg,var(--el-bg-color)); border:1px solid var(--glass-border,var(--el-border-color)); border-radius:15px; padding:17px 21px; backdrop-filter:blur(18px) saturate(1.3); box-shadow:var(--glass-shadow); min-width:0; }
-.default-model .el-select { width:245px; }
-.default-model .el-button { margin-left:auto; }
-.features { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin:16px 0; align-items:start; }
-.glyph { display:grid; place-items:center; color:var(--el-color-primary); background:var(--el-color-primary-light-9); width:34px; height:34px; border-radius:10px; font-size:19px; }
-.feature-tags .glyph { color:#109e8d; background:#0ca69418; }
-.ai-tip { font-size:13px; color:var(--el-text-color-regular); margin:12px 0 0; padding:10px 14px; background:var(--el-fill-color); border-radius:10px; }
-.ai-tip.warn { background:var(--el-color-warning-light-9); color:var(--el-color-warning-dark-2); }
-.cap { flex-wrap:wrap; gap:6px; }
-.hint { color:var(--el-text-color-regular); font-size:13px; margin:7px 0; line-height:1.6; overflow-wrap:anywhere; }
-.ai-field { min-height:45px; gap:10px; }
-.ai-field .el-select,.ai-field .el-input-number { width:55%; flex-shrink:0; }
-.ai-field .el-input-number { max-width:178px; }
-.ai-label { margin:12px 0 6px; }
-.feature details { margin-top:9px; padding-top:12px; border-top:1px solid var(--el-border-color-lighter); }
-.feature summary { cursor:pointer; list-style:none; color:var(--el-color-primary); font-weight:500; }
-.feature summary::-webkit-details-marker {display:none;}
-.feature summary:after { content:'›'; float:right; transform:rotate(90deg); font-size:21px; line-height:20px; }
-.feature details[open] summary:after {transform:rotate(-90deg);}
-.feature details .el-button { margin-top:10px; }
-.fold { display:none; }
-.plan .ai-field { margin:6px 0; }
-.plan .el-select {max-width:185px;}
-.outcome { padding:13px 15px; border-radius:11px; background:#11988212; gap:15px; }
-.outcome .hint { margin:3px 0 0; }
-.badge { background:#11988222; color:#087868; padding:5px 9px; border-radius:7px; white-space:nowrap; font-weight:600; }
-.calls-0 { background:var(--el-fill-color-light); }
-.calls-0 .badge { background:var(--el-fill-color-darker); color:var(--el-text-color-regular); }
-.calls-2 {background:var(--el-color-warning-light-9);}
-.calls-2 .badge {background:var(--el-color-warning-light-8);color:var(--el-color-warning-dark-2);}
-html.dark .calls-1 .badge {color:#61dcc6;}
-.advanced .surface+.surface {margin-top:16px;}
-.advanced .ai-field { border-top:1px solid var(--el-border-color-lighter); padding:8px 0; }
-.advanced .ai-field:last-of-type {padding-bottom:0;}
-.resources .card-actions { flex-wrap:wrap; }
-.resources .card-info {flex-wrap:wrap;}
-.resources .card-info .el-tag {max-width:100%;}
-@media(max-width:1060px){.features{grid-template-columns:minmax(0,1fr);}.ai-field .el-select{max-width:340px;}}
-@media(max-width:768px){
-    .ai-settings.main-container { margin-top:0; padding:5px 0 24px; margin-right:12px; margin-left:64px; }
-    .surface { padding:13px; border-radius:13px; }
-    .ai-shell h2 {font-size:19px;}
-    .ai-shell h3 {font-size:15px;}
-    .controls,.ai-heading,.controls label,.group {gap:7px;}
-    .ai-heading {flex-wrap:wrap;}
-    .controls label {font-size:13px;}
-    .ai-save {padding:0 11px;}
-    .unsaved {display:none;}
-    .ai-tabs {gap:6px;justify-content:space-between;margin:9px 0 12px;font-size:13px;flex-wrap:wrap;}
-    .default-model {display:grid;grid-template-columns:1fr auto;gap:10px;}
-    .default-model .el-select {width:100%;grid-row:2;grid-column:1/-1;}
-    .default-model .el-button {font-size:13px;}
-    .features {gap:11px;margin:11px 0;}
-    .glyph {height:29px;width:29px;font-size:17px;}
-    .fold { display:flex; align-items:center; text-align:left; width:100%; gap:6px; font-size:12px; justify-content:space-between; padding:7px 0 0; border:none; overflow-wrap:anywhere; }
-    .fold .el-icon {color:var(--el-color-primary); flex-shrink:0;}
-    .fold[aria-expanded=true] .el-icon { transform:rotate(180deg); }
-    .feature-body:not(.expanded) {display:none;}
-    .ai-field,.plan .cap label { font-size:13px; }
-    .ai-field .el-input-number {min-width:117px;}
-    .outcome {flex-direction:column;align-items:flex-start;gap:6px;padding:11px;font-size:13px;}
-    .hint,.badge {font-size:12px;}
-    .plan .cap {gap:7px;}
-    .plan .cap label {font-size:12px;gap:6px;}
+.ai-settings { min-height: 500px; text-align: left; }
+.ai-shell { color: var(--el-text-color-primary); padding-bottom: 76px; }
+.first-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 20px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid var(--el-color-primary-light-7);
 }
-@media(max-width:375px){.ai-settings.main-container{ margin-left:61px; margin-right:7px; }.surface{padding:10px;}.ai-tabs{font-size:12px;}.ai-field{flex-wrap:wrap;gap:4px;padding:4px 0;}.ai-field .el-input-number{min-width:110px;}}
+.ai-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--el-border-color);
+}
+.ai-tabs button, .fold {
+    font: inherit;
+    font-size: 14px;
+    color: var(--el-text-color-regular);
+    background: none;
+    cursor: pointer;
+    border: 0;
+    padding: 0;
+}
+.ai-tabs button { padding: 4px 0 12px; border-bottom: 2px solid transparent; }
+.ai-tabs button[aria-pressed=true] { font-weight: 600; border-color: currentColor; }
+.ai-tabs button[aria-pressed=true], .ai-tabs button:hover, .fold:hover, .feature summary {
+    color: var(--primary-color-accent);
+}
+.ai-tabs button:disabled { cursor: wait; }
+.ai-shell .floating-save-btn[aria-disabled=true] { opacity: .65; cursor: wait; }
+.ai-preview { margin: 20px 0 0; font-size: 12px; text-align: center; color: var(--el-text-color-secondary); }
+.settings-grid, .field-grid, .basic-fields, .plan-fields {
+    display: grid;
+    gap: 20px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.settings-grid { align-items: start; }
+.advanced { align-items: stretch; }
+.wide { grid-column: 1 / -1; }
+.surface {
+    min-width: 0;
+    padding: 20px 24px;
+    background: var(--glass-bg);
+    border-radius: 16px;
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: blur(20px) saturate(1.4);
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+}
+.second-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 16px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.cap h4 { margin: 0; }
+.basic-fields { grid-template-columns: minmax(125px, .5fr) minmax(220px, 1fr); }
+.basic .basic-fields { grid-template-columns: minmax(125px, 180px) minmax(245px, 400px) minmax(0, 1fr); }
+.plan-fields { align-items: center; }
+.ai-tip, .hint, .outcome { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.ai-tip, .hint { color: var(--el-text-color-regular); margin: 0 0 16px; }
+.basic .ai-tip { margin: 0; align-self: center; padding: 10px 14px; border-radius: 8px; background: var(--el-fill-color-light); }
+.ai-tip.warn { color: var(--el-color-warning-dark-2); }
+.surface :deep(.el-form-item) { min-width: 0; margin: 0; }
+.surface :deep(.el-form-item__label) {
+    font-weight: 500;
+    color: var(--el-text-color-primary);
+    margin: 0 0 8px;
+    height: auto;
+    line-height: 1.5;
+}
+.surface :deep(.el-form-item__content) { max-width: 400px; }
+
+.surface :deep(.el-input-number) { width: 180px; max-width: 100%; }
+.default-model .manage-models { position: absolute; right: 0; bottom: calc(100% + 8px); padding: 0; font-size: 13px; line-height: 21px; }
+@media (max-width: 415px) {
+    .default-model .manage-models { position: static; margin-bottom: 6px; }
+}
+.feature, .advanced .surface { container-type: inline-size; }
+.feature .field-grid { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 445px) {
+    .feature .field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 410px) {
+    .advanced .field-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.feature details { min-width: 0; padding-top: 14px; border-top: 1px solid var(--el-border-color-lighter); }
+.feature summary { cursor: pointer; list-style: none; font-size: 14px; line-height: 1.5; font-weight: 500; }
+.feature summary::-webkit-details-marker { display: none; }
+.feature summary:after { content: '›'; float: right; transform: rotate(90deg); font-size: 21px; line-height: 20px; }
+.feature details[open] summary:after { transform: rotate(-90deg); }
+.feature details .el-form-item { margin: 18px 0 0; }
+.feature details .prompt :deep(.el-form-item__content) { max-width: 600px; }
+.feature details .hint { margin: 8px 0 0; }
+.feature details .el-button { margin-top: 10px; }
+.fold { display: none; }
+.outcome { display: flex; align-items: center; gap: 14px; background: var(--el-color-success-light-9); border-radius: 10px; padding: 12px 14px; }
+.outcome .hint { margin: 3px 0 0; }
+.badge { white-space: nowrap; font-weight: 600; color: var(--el-color-success-dark-2); background: var(--el-color-success-light-8); padding: 4px 9px; border-radius: 7px; }
+.calls-0 { background: var(--el-fill-color-light); }
+.calls-0 .badge { background: var(--el-fill-color-darker); color: var(--el-text-color-regular); }
+.calls-2 { background: var(--el-color-warning-light-9); }
+.calls-2 .badge { background: var(--el-color-warning-light-8); color: var(--el-color-warning-dark-2); }
+@media (max-width: 1130px) {
+    .basic .basic-fields { grid-template-columns: minmax(120px, 180px) minmax(0, 400px); }
+    .basic .ai-tip { grid-column: 1 / -1; }
+    .plan-fields { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1010px) {
+    .settings-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 768px) {
+    .settings-grid, .field-grid, .basic .basic-fields, .plan-fields, .basic-fields { gap: 14px; }
+    .surface { padding: 12px 23px 12px 15px; }
+    .surface :deep(.el-form-item__content) { max-width: 100%; }
+    .ai-tabs { gap: 8px; justify-content: space-between; margin-bottom: 16px; }
+    .ai-tabs button { font-size: 13px; }
+    .second-title { margin-bottom: 12px; }
+    .cap { margin: 0; }
+    .fold { display: flex; align-items: center; text-align: left; width: 100%; gap: 6px; font-size: 12px; line-height: 1.6; justify-content: space-between; padding: 10px 0 2px; overflow-wrap: anywhere; }
+    .fold .el-icon { color: var(--primary-color-accent); flex-shrink: 0; }
+    .fold[aria-expanded=true] .el-icon { transform: rotate(180deg); }
+    .feature-body:not(.expanded) { display: none; }
+    .feature-body .hint { margin: 8px 0 12px; }
+    .resources .resource-group { margin-bottom: 14px; }
+    /* Keep the save target clear of right-aligned switches on narrow screens. */
+    .ai-shell .floating-save-btn {
+        right: 6px;
+        width: 44px;
+        height: 44px;
+        box-sizing: border-box;
+        justify-content: center;
+        padding: 0;
+        border-radius: 50%;
+    }
+    .ai-shell :deep(.save-text) { display: none; }
+    .resources .card-header, .resources .group-header { padding-right: 23px; }
+}
+@media (max-width: 565px) {
+    .basic .basic-fields, .basic-fields, .feature .field-grid { grid-template-columns: minmax(0, 1fr); }
+    .outcome { flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; }
+    .ai-tip, .hint, .badge { font-size: 12px; }
+    .default-model .el-button { font-size: 12px; }
+}
+@media (max-width: 380px) {
+    .ai-tabs { gap: 4px; }
+    .ai-tabs button { font-size: 12px; }
+    .surface { padding: 12px 23px 12px 12px; }
+}
 
 .help-icon { margin-left:5px; cursor:pointer; }
 .empty-card {
@@ -493,7 +595,7 @@ html.dark .calls-1 .badge {color:#61dcc6;}
 .empty-title { color: var(--el-text-color-secondary); font-size: 14px; }
 .empty-card .el-button { gap: 8px; }
 .empty-card :deep(.el-button > span) { display: inline-flex; align-items: center; gap: 8px; }
-.resource-group { margin-bottom: 20px; border: 1px solid var(--glass-border); border-radius: 16px; overflow: hidden; background: var(--glass-bg); box-shadow: var(--glass-shadow); text-align: left; }
+.resource-group { margin-bottom: 32px; border: 1px solid var(--glass-border); border-radius: 16px; overflow: hidden; background: var(--glass-bg); box-shadow: var(--glass-shadow); text-align: left; }
 .group-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; background: var(--glass-header-bg); border-bottom: 1px solid var(--glass-header-border); }
 .group-header h4 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; line-height: 20px; }
 .resource-title-icon { display: grid; place-items: center; width: 20px; height: 20px; flex-shrink: 0; color: var(--el-color-primary); line-height: 1; }
@@ -513,8 +615,9 @@ html.dark .calls-1 .badge {color:#61dcc6;}
 .card-header .el-tag { flex-shrink: 0; }
 .model-capabilities { display: flex; gap: 6px; flex-shrink: 0; }
 .card-body { display: grid; gap: 10px; padding: 16px; flex: 1; }
-.card-info { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--el-text-color-secondary); min-width: 0; }
+.card-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--el-text-color-secondary); min-width: 0; }
 .card-info svg { flex-shrink: 0; }
+.card-info .el-tag { max-width:100%; }
 .card-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--glass-border); }
 .card-actions .el-button + .el-button { margin-left: 0; }
