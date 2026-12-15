@@ -4,6 +4,10 @@ This directory organizes regression tests by functionality and serves as the sta
 
 **Whenever test files, cases or helpers are added, removed, renamed or changed, update this README in the same PR.** Review the affected module descriptions, coverage, limits and execution instructions against the final behavior. This also applies to changes in helpers or CI checks. Review the code and overview together; unrelated wording changes do not replace checking their accuracy.
 
+## Preview customizations
+
+Run `node --test test/preview-custom.test.mjs` for encrypted naming configuration, invalid model responses, retry and fallback, plus KV payload limits, range reads and deletion. The upload suite verifies the absolute `url` extension alongside the original `src`, `publicUrl` and `expiresAt` fields for normal and merged uploads. These checks use test doubles and do not call a production provider.
+
 ## Running the checks
 
 Use Node.js 22 and the repository's existing Mocha setup from the main repository root:

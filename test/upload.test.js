@@ -93,6 +93,34 @@ describe('upload', () => {
         assert.deepEqual(storage, {});
     });
 
+    it('uses the final AI stem, inferred extension and collision suffix in metadata and both links', async () => {
+        const route = await loadFunction('functions/upload/index.js', {
+            ...mocks, chooseName: async () => ({type: 'origin', stem: '夜景'})
+        });
+        await db.put('photos/夜景.png', 'existing');
+        const form = new FormData();
+        form.set('file', new File([png()], 'clipboard', { type: 'image/png' }));
+        const res = await route.onRequest(context('https://test/upload?uploadChannel=cfr2&uploadNameType=ai&uploadFolder=photos', form));
+        assert.equal(res.status, 200);
+        const [item] = await res.json();
+        assert.deepEqual(item, {src: '/file/photos/夜景(1).png', url: 'https://test/file/photos/夜景(1).png'});
+        assert.equal((await db.getWithMetadata('photos/夜景(1).png')).metadata.FileName, '夜景(1).png');
+        assert.equal(await db.get('photos/夜景.png'), 'existing');
+        await Promise.all(waits);
+    });
+
+    it('keeps ordinary uploads out of the vision pipeline', async () => {
+        const route = await loadFunction('functions/upload/index.js', {
+            ...mocks, chooseName: async () => assert.fail('vision invoked for ordinary upload')
+        });
+        const form = new FormData();
+        form.set('file', new File([png()], 'original.png', { type: 'image/png' }));
+        const res = await route.onRequest(context('https://test/upload?uploadChannel=cfr2&uploadNameType=origin', form));
+        assert.equal(res.status, 200);
+        assert.deepEqual(await res.json(), [{src: '/file/original.png', url: 'https://test/file/original.png'}]);
+        await Promise.all(waits);
+    });
+
     it('sanitizes destination directories and avoids overwriting duplicate original filenames', async () => {
         const route = await loadFunction('functions/upload/index.js', mocks);
         await db.put('_/photos/photo.png', 'existing', { metadata: { FileName: 'keep.png' } });
@@ -186,6 +214,7 @@ describe('upload', () => {
                 assert.match(result.src, /^https:\/\/test\/file\/.+/);
                 assert.deepEqual(result, {
                     src: result.src,
+                    url: result.src,
                     publicUrl: `https://cdn.test/${result.src.split('/file/')[1]}`,
                     expiresAt,
                 });
@@ -345,7 +374,7 @@ describe('upload', () => {
                 assert.equal(Array.isArray(body), responseFormat === 'array');
                 const result = responseFormat === 'object' ? body : body[0];
                 const { src } = result;
-                assert.deepEqual(result, { src, publicUrl: `https://cdn.test/${src.slice('/file/'.length)}`, expiresAt });
+                assert.deepEqual(result, { src, url: 'https://test' + src, publicUrl: `https://cdn.test/${src.slice('/file/'.length)}`, expiresAt });
                 const metadata = (await db.getWithMetadata(src.slice('/file/'.length))).metadata;
                 assert.equal(metadata.FileType, expected);
                 assert.equal(metadata.FileSizeBytes, 24);
