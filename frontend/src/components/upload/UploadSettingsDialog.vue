@@ -65,7 +65,7 @@
                 <el-radio-group :model-value="uploadNameType" @update:model-value="$emit('update:uploadNameType', $event)" class="radio-card-group grid-2x2 naming-options">
                     <el-radio label="default" class="radio-card">
                         <font-awesome-icon icon="cog" class="radio-icon"/>
-                        <span>{{ $t('uploadSettings.namingDefault') }}</span>
+                        <span>{{ $t(autoNaming ? 'uploadSettings.aiDefault' : 'uploadSettings.namingDefault') }}</span>
                     </el-radio>
                     <el-radio label="index" class="radio-card">
                         <font-awesome-icon icon="hashtag" class="radio-icon"/>
@@ -84,7 +84,9 @@
                         <span>{{ $t('uploadSettings.namingAI') }}</span>
                     </el-radio>
                 </el-radio-group>
-                <p class="naming-note">{{ $t(namingAvailable ? 'uploadSettings.aiPrivacy' : 'uploadSettings.aiUnavailable') }}</p>
+                <p class="naming-note">{{ $t(autoNaming ? 'uploadSettings.autoNameNotice' : namingAvailable ? 'uploadSettings.aiPrivacy' : 'uploadSettings.aiUnavailable') }}
+                    <template v-if="$store?.getters?.userConfig?.aiAutoTagOnUpload">{{ $t('uploadSettings.autoTagNotice') }}</template>
+                </p>
             </div>
         </div>
         
@@ -285,6 +287,7 @@ export default {
     },
     computed: {
         namingAvailable() { return !!this.$store?.getters?.userConfig?.aiNamingAvailable },
+        autoNaming() { return this.namingAvailable && this.$store?.getters?.userConfig?.aiAutoNameOnUpload === true },
         // 保存的选择已不在可选项中时显示默认值
         selectedExpire() {
             return resolveUploadExpire(this.fileExpiry, this.expire)

@@ -156,6 +156,11 @@ describe('AI settings and upload plans', () => {
             const save = '[data-stub="FloatingSaveButton"]';
             expect(page.findAll(save)).toHaveLength(1);
             expect(page.vm.hasUnsavedChanges).toBe(false);
+            expect(page.vm.naming.autoNameOnUpload).toBe(false);
+            expect(page.vm.plan.kind).toBe('tagsOnly');
+            page.vm.naming.autoNameOnUpload = true;
+            expect(page.vm.plan).toMatchObject({ count: 1, kind: 'combined' });
+            expect(page.vm.payload().capabilities['image.name'].autoNameOnUpload).toBe(true);
             page.vm.naming.maxLength = 32;
             for (const tab of [1, 2, 0]) {
                 page.findAll('.ai-tabs button')[tab].click();
@@ -191,6 +196,18 @@ describe('AI settings and upload plans', () => {
         expect(uploadPlan(c,false).count).toBe(0);
         c.enabled=false;
         expect(uploadPlan(c,true).count).toBe(0);
+    });
+    it('reflects automatic default naming independently of auto-tagging', () => {
+        const c = config();
+        const name = c.capabilities['image.name'];
+        name.autoNameOnUpload = true;
+        expect(uploadPlan(c, false)).toMatchObject({count:1,kind:'combined',reason:'jointHint'});
+        name.combineTags = false;
+        expect(uploadPlan(c, false)).toMatchObject({count:2,kind:'separate'});
+        c.capabilities['image.tags'].autoTagOnUpload = false;
+        expect(uploadPlan(c, false)).toMatchObject({count:1,kind:'nameOnly'});
+        name.enabled = false;
+        expect(uploadPlan(c, false).count).toBe(0);
     });
     it('honors overrides without silently replacing missing or disabled models',()=>{
         const c=config();

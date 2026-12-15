@@ -51,6 +51,9 @@
                                         <el-option v-for="type in ['default','index','origin','short']" :key="type" :value="type" :label="$t('uploadSettings.naming' + type[0].toUpperCase() + type.slice(1))" />
                                     </el-select>
                                 </el-form-item>
+                                <el-form-item :label="$t('aiUI.autoName')">
+                                    <el-switch v-model="naming.autoNameOnUpload" :aria-label="$t('aiUI.autoName')" :disabled="!naming.enabled" />
+                                </el-form-item>
                                 <details class="wide"><summary>{{ $t('aiUI.nameOptions') }}</summary>
                                     <el-form-item :label="$t('sysAI.lowercase')"><el-switch v-model="naming.lowercase" /></el-form-item>
                                     <el-form-item :label="$t('aiUI.perTry')"><el-input-number v-model="nameSeconds" :min="1" :max="20" /></el-form-item>
@@ -61,7 +64,7 @@
                             </template>
                             <template v-else>
                                 <el-form-item :label="$t('aiUI.tagLimit')"><el-input-number v-model="tagging.maxTags" :min="1" :max="10" /></el-form-item>
-                                <el-form-item :label="$t('aiUI.auto')"><el-switch v-model="tagging.autoTagOnUpload" :disabled="!tagging.enabled" /></el-form-item>
+                                <el-form-item :label="$t('aiUI.auto')"><el-switch v-model="tagging.autoTagOnUpload" :aria-label="$t('aiUI.auto')" :disabled="!tagging.enabled" /></el-form-item>
                                 <details class="wide"><summary>{{ $t('aiUI.tagOptions') }}</summary>
                                     <el-form-item class="prompt" :label="$t('sysAI.vocabulary')"><el-input v-model="vocabulary" type="textarea" :rows="2" :placeholder="$t('sysAI.vocabularyHint')" /></el-form-item>
                                     <el-form-item class="prompt" :label="$t('aiUI.tagPrompt')"><el-input v-model="prompt" type="textarea" :rows="6" maxlength="8000" show-word-limit /></el-form-item>
@@ -81,15 +84,15 @@
                             </el-form-item>
                             <el-form-item :label="$t('aiUI.simulate')">
                                 <el-select v-model="simulate">
-                                    <el-option :label="$t('aiUI.name')" value="ai" />
                                     <el-option :label="$t('aiUI.normal')" value="normal" />
+                                    <el-option :label="$t('aiUI.name')" value="ai" />
                                 </el-select>
                             </el-form-item>
                         </el-form>
                         <div class="outcome" :class="'calls-'+plan.count" role="status">
                             <span class="badge">{{ $t('aiUI.requests',{n:plan.count}) }}</span>
                             <div><strong>{{ $t('aiUI.'+plan.kind) }}</strong>
-                                <p class="hint">{{ $t('aiUI.'+plan.reason) }} {{ plan.count ? $t(settings.imageInput.allowOriginalFallback && tagging.enabled && tagging.autoTagOnUpload ? 'aiUI.originalNotice' : 'aiUI.thumbNotice') : '' }}</p>
+                                <p class="hint">{{ $t('aiUI.'+plan.reason) }} {{ plan.count && plan.kind !== 'combined' ? $t(settings.imageInput.allowOriginalFallback && tagging.enabled && tagging.autoTagOnUpload ? 'aiUI.originalNotice' : 'aiUI.thumbNotice') : '' }}</p>
                             </div>
                         </div>
                     </div>
@@ -257,7 +260,7 @@ export default {
     mixins: [unsavedSettings],
     name: 'SysCogAI', components: { AIImageTrial, FloatingSaveButton },
     data() { return {
-        tab: 'features', simulate: 'ai', trialBusy: false, open: { name: false, tags: false },
+        tab: 'features', simulate: 'normal', trialBusy: false, open: { name: false, tags: false },
         settings: null, loading: true, saving: false, testing: '', loadError: '', prompt: '', defaultPrompt: '', vocabulary: '', canStoreCredentials: false, providerDialogVisible: false, modelDialogVisible: false, providerDraft: null, modelDraft: null, editingProvider: false, editingModel: false }; },
     computed: {
         locked() { return this.saving || !!this.testing || this.trialBusy; },
@@ -324,7 +327,7 @@ export default {
             this.vocabulary = config.capabilities['image.tags'].preferredTags.join(', ');
             config.capabilities['image.tags'].autoTagOnUpload = config.capabilities['image.tags'].autoTagOnUpload === true;
             config.capabilities['image.name'] = {
-                enabled: false, modelId: '', prompt: '', timeout: 10000, maxRetries: 2, fallbackNameType: 'default',
+                enabled: false, autoNameOnUpload: false, modelId: '', prompt: '', timeout: 10000, maxRetries: 2, fallbackNameType: 'default',
                 language: 'auto', maxLength: 48, lowercase: true, combineTags: true, ...config.capabilities['image.name']
             };
             config.defaultVisionModelId ??= '';
@@ -349,8 +352,10 @@ export default {
             const model = this.visionModels.find(m => m.id === (feature.modelId || this.settings.defaultVisionModelId));
             if (!model || !this.isModelAvailable(model)) return this.$t('aiUI.notSet');
             const language = feature.language === 'auto' ? this.$t('sysAI.autoLanguage') : feature.language === 'en' ? 'English' : '中文';
+            const automatic = key === 'name' ? feature.autoNameOnUpload : feature.autoTagOnUpload;
             return [model.model, language, key === 'name' ? this.$t('aiUI.chars', {n:feature.maxLength}) :
-                this.$t('aiUI.tagSummary', {n:feature.maxTags}) + ' · ' + this.$t(feature.autoTagOnUpload ? 'aiUI.auto' : 'aiUI.manual')].join(' · ');
+                this.$t('aiUI.tagSummary', {n:feature.maxTags}),
+                this.$t(automatic ? (key === 'name' ? 'aiUI.autoName' : 'aiUI.auto') : 'aiUI.manual')].join(' · ');
         },
         referenced(id) { return [this.settings.defaultVisionModelId, this.naming.modelId, this.tagging.modelId].includes(id); },
         keyPreview(provider) {

@@ -7,8 +7,9 @@ export function usableModel(config, id) {
         (provider.apiKey?.trim() || provider.credential?.configured));
 }
 
-export function uploadPlan(config, useNaming) {
+export function uploadPlan(config, explicitAI) {
     const name = config.capabilities['image.name'];
+    const useNaming = explicitAI || name.autoNameOnUpload === true;
     const tags = config.capabilities['image.tags'];
     const nameId = name.modelId || config.defaultVisionModelId;
     const tagId = tags.modelId || config.defaultVisionModelId;
@@ -20,7 +21,7 @@ export function uploadPlan(config, useNaming) {
     const joint = eligible && useNaming && name.combineTags;
     const count = joint ? 1 : Number(!!(naming && useNaming)) + Number(!!tagging);
     const kind = joint ? 'combined' : count === 2 ? 'separate' : count === 0 ? 'none' : tagging ? 'tagsOnly' : 'nameOnly';
-    const reason = !config.enabled ? 'paused' : !naming ? 'noName' : !tagging ? 'noAuto' :
-        nameId !== tagId ? 'different' : !name.combineTags ? 'separateHint' : !useNaming ? 'ordinary' : 'jointHint';
+    const reason = !config.enabled ? 'paused' : !naming ? 'noName' : !useNaming ? 'ordinary' : !tagging ? 'noAuto' :
+        nameId !== tagId ? 'different' : !name.combineTags ? 'separateHint' : 'jointHint';
     return { nameId, tagId, canName, canTag, eligible, count, kind, reason };
 }

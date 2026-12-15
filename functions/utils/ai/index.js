@@ -1,4 +1,4 @@
-import { getAIConfig, resolveAPIKey, resolvedModelId } from './config.js';
+import { getAIConfig, resolveAPIKey, resolvedModelId, jointUpload } from './config.js';
 import { capabilities, assemblePrompt, namingPrompt } from './capabilities.js';
 import { APIError } from '../apiResponse.js';
 import { callOpenAICompatible } from './providers/openaiCompatible.js';
@@ -34,7 +34,7 @@ export function createAIContext(env, { config, fetcher } = {}) {
                 const template = test ? '' : (options?.prompt || settings.promptOverrides[definition.promptId]?.template || definition.defaultPrompt);
                 const naming = capability === 'image.name';
                 const tags = settings.capabilities['image.tags'];
-                const joint = naming && input.upload && options.combineTags && tags?.enabled && tags.autoTagOnUpload && resolvedModelId(settings, 'image.tags') === model.id;
+                const joint = naming && input.upload && jointUpload(settings, model.id);
                 const prompt = test ? 'Reply with the word OK.' : naming ? namingPrompt(settings, joint) : assemblePrompt(definition, template, {
                     language: options.language === 'en' ? 'English' : 'Simplified Chinese', maxTags: options.maxTags,
                     preferredTags: JSON.stringify(options.preferredTags)
@@ -43,7 +43,7 @@ export function createAIContext(env, { config, fetcher } = {}) {
                 const data = test ? { connected: true } : definition.parse(response.text, options);
                 if (joint) {
                     try { data.tags = capabilities['image.tags'].parse(response.text, tags).tags; }
-                    catch { /* Keep a valid name. The ordinary upload tagger can retry separately. */ }
+                    catch { /* Preserve the valid filename without a second model call. */ }
                 }
                 return { data, modelId: model.id, usage: response.usage, elapsedMs: Date.now() - started };
             } catch (error) {

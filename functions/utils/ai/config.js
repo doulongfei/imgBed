@@ -13,11 +13,17 @@ const integer = (value, min, max, fallback) => {
 };
 
 const namingDefaults = () => ({
-    enabled: false, modelId: '', prompt: '', timeout: 10000, maxRetries: 2, fallbackNameType: 'default',
+    enabled: false, autoNameOnUpload: false, modelId: '', prompt: '', timeout: 10000, maxRetries: 2, fallbackNameType: 'default',
     language: 'auto', maxLength: 48, lowercase: true, combineTags: true
 });
 
 export const resolvedModelId = (config, capability) => config.capabilities[capability]?.modelId || config.defaultVisionModelId || '';
+
+export function jointUpload(config, modelId = resolvedModelId(config, 'image.name')) {
+    const tags = config.capabilities['image.tags'];
+    return !!(config.capabilities['image.name']?.combineTags && tags?.enabled && tags.autoTagOnUpload &&
+        modelId && resolvedModelId(config, 'image.tags') === modelId);
+}
 
 const imageDefaults = () => ({ maxEdge: 512, quality: 40, allowOriginalFallback: false });
 
@@ -104,7 +110,8 @@ export function normalizeAIConfig(input, env = {}) {
     if (config.enabled && naming.enabled && (!nameModel?.vision || !config.providers.find(p => p.id === nameModel.providerId)?.enabled))
         fail('Choose an enabled vision model for naming.');
     config.capabilities['image.name'] = {
-        enabled: naming.enabled === true, modelId: nameId, prompt: text(naming.prompt ?? '', 2000),
+        enabled: naming.enabled === true, autoNameOnUpload: naming.autoNameOnUpload === true,
+        modelId: nameId, prompt: text(naming.prompt ?? '', 2000),
         language: naming.language ?? 'auto', maxLength: integer(naming.maxLength, 8, 80, 48),
         lowercase: naming.lowercase !== false, combineTags: naming.combineTags !== false,
         timeout: integer(naming.timeout, 1000, 20000, 10000), maxRetries: integer(naming.maxRetries, 1, 3, 2), fallbackNameType

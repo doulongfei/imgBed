@@ -26,17 +26,17 @@ test('naming uses independent options, encrypted provider and a single completio
         assert.equal(init.headers.Authorization, 'Bearer test-only-key');
         return Response.json({ choices: [{message: {content: calls === 1 ? '../bad' : '{"filename":"湖畔 夕阳.png"}'}}] });
     }});
-    const result = await chooseName(env, {size: 10}, 'image/png', {width: 12,height: 12}, ai, async () => 'data:image/jpeg;base64,AA==');
+    const result = await chooseName(env, {size: 10}, 'image/png', {width: 12,height: 12}, {ai, makeImage: async () => 'data:image/jpeg;base64,AA=='});
     assert.equal(result.stem, '湖畔-夕阳');
     assert.equal(calls, 2);
-    assert.deepEqual(await chooseName(env, {size: 10}, 'text/plain', null, ai), {type:'short'});
+    assert.deepEqual(await chooseName(env, {size: 10}, 'text/plain', null, {ai}), {type:'short'});
 });
 test('unsafe or blank model output is rejected and fallback never recurses', async () => {
     for (const value of ['../file','/foo','a\\b','...','']) assert.throws(() => capabilities['image.name'].parse(value));
     const config = fixture();
     config.capabilities['image.name'].fallbackNameType = 'ai';
     await assert.rejects(prepareAIConfig(config, defaultAIConfig(), env));
-    assert.equal((await chooseName(env, null, '', null, {getConfig: async () => {throw new Error()}})).type, 'default');
+    assert.equal((await chooseName(env, null, '', null, {ai: {getConfig: async () => {throw new Error()}}})).type, 'default');
 });
 test('preview bucket is namespaced and enforces range reads, size and delete', async () => {
     const data = new Map();
@@ -71,7 +71,7 @@ test('joint naming and tagging share a single thumbnail, request and encrypted c
         prompt = JSON.parse(init.body).messages[0].content[0].text;
         return Response.json({ choices: [{message: {content:'{"filename":"SNOW Peak View.JPG","tags":["雪山","蓝天"]}'}}] });
     }});
-    const result = await chooseName(env, { size: 1 }, 'image/jpeg', {width:2,height:2}, ai, async () => 'preview');
+    const result = await chooseName(env, { size: 1 }, 'image/jpeg', {width:2,height:2}, {ai, makeImage: async () => 'preview'});
     assert.equal(calls, 1);
     assert.match(prompt, /English/);
     assert.match(prompt, /雪山/);
@@ -174,4 +174,24 @@ test('image trial supports joint, split and single requests using unpersisted se
     }
     await assert.rejects(runImageTrial({config:input,mode:'tags',image:'not a jpeg'},saved,env,undefined,fetcher));
     assert.equal(calls,5);
+});
+
+test('default naming requires opt-in and honors the master and capability switches', async () => {
+    const input = fixture();
+    delete input.capabilities['image.name'].autoNameOnUpload;
+    const config = await prepareAIConfig(input, defaultAIConfig(), env);
+    const name = config.capabilities['image.name'];
+    assert.equal(name.autoNameOnUpload, false);
+    const ai = createAIContext(env, { config });
+    let thumbnails = 0;
+    const run = () => chooseName(env, {size: 20}, 'image/jpeg', {width:5,height:5},
+        {mode:'default', ai, makeImage: async () => { thumbnails++; return 'thumb'; }});
+    assert.deepEqual(await run(), {});
+    name.autoNameOnUpload = true;
+    name.enabled = false;
+    assert.deepEqual(await run(), {});
+    name.enabled = true;
+    config.enabled = false;
+    assert.deepEqual(await run(), {});
+    assert.equal(thumbnails, 0);
 });

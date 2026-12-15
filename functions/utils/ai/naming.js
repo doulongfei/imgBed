@@ -1,10 +1,12 @@
 import { createAIContext } from './index.js';
+import { jointUpload } from './config.js';
 
-export async function chooseName(env, file, mime, dimensions, ai = createAIContext(env), makeImage) {
+export async function chooseName(env, file, mime, dimensions, { mode = 'ai', ai = createAIContext(env), makeImage } = {}) {
     let fallback = 'default';
     try {
         const config = await ai.getConfig();
         const options = config.capabilities['image.name'];
+        if (mode !== 'ai' && (!config.enabled || !options?.enabled || options.autoNameOnUpload !== true)) return {};
         fallback = options?.fallbackNameType || fallback;
         const { width, height } = dimensions || {};
         if (!config.enabled || !options?.enabled || !file ||
@@ -14,11 +16,16 @@ export async function chooseName(env, file, mime, dimensions, ai = createAIConte
         }
         const deadlineAt = Date.now() + config.execution.requestDeadlineMs;
         const image = await (makeImage || (await import('./thumbnail.js')).thumbnail)(file, mime, config.imageInput);
-        for (let i = 0; i < options.maxRetries && deadlineAt - Date.now() >= 1000; i++) {
+        const joint = jointUpload(config);
+        const attempts = joint ? 1 : options.maxRetries;
+        for (let i = 0; i < attempts && deadlineAt - Date.now() >= 1000; i++) {
             try {
                 const result = await ai.invoke({ capability: 'image.name', input: { image, upload: true }, deadlineAt });
+                if (joint && !Array.isArray(result.data.tags)) return { type: 'origin', ...result.data, jointAttempted: true };
                 return { type: 'origin', ...result.data };
             } catch (error) {
+                // A joint attempt consumes the entire upload inference budget, even on timeout.
+                if (joint) return { type: fallback, jointAttempted: true };
                 if (!['TIMEOUT', 'INVALID_RESPONSE', 'PROVIDER_UNAVAILABLE', 'PROVIDER_ERROR'].includes(error.code)) break;
             }
         }

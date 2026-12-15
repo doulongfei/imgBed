@@ -3,6 +3,9 @@ import { File } from 'node:buffer';
 import { loadFunction, memoryDatabase } from './helpers/loadFunction.js';
 import * as responses from '../functions/utils/apiResponse.js';
 import { png } from './helpers/files.js';
+import { chooseName } from '../functions/utils/ai/naming.js';
+import { createAIContext } from '../functions/utils/ai/index.js';
+import { defaultAIConfig, prepareAIConfig } from '../functions/utils/ai/config.js';
 
 describe('upload', () => {
     let db, tools, mocks, storage, waits;
@@ -14,7 +17,7 @@ describe('upload', () => {
         tools = await loadFunction('functions/upload/uploadTools.js', { getDatabase: () => db });
         const { UnauthorizedResponse } = await loadFunction('functions/utils/auth/userAuth.js');
         mocks = {
-            ...tools,
+            ...tools, chooseName: async () => ({}),
             ...responses,
             getDatabase: () => db,
             checkDatabaseConfig: () => ({ usingD1: false }),
@@ -112,7 +115,49 @@ describe('upload', () => {
         await Promise.all(waits);
     });
 
-    it('keeps ordinary uploads out of the vision pipeline', async () => {
+    for (const [query, response, expectedName, expectedTags] of [
+        ['', {filename:'Flower', tags:['植物','花朵']}, 'flower.png', ['植物','花朵']],
+        ['&uploadNameType=default', {filename:'Lake', tags:[]}, 'lake.png', []],
+        ['&uploadNameType=default', {filename:'Snow', tags:'bad'}, 'snow.png', []],
+        ['', null, 'original.png', []]
+    ]) {
+        it('uses a single automatic joint request through upload and fallback for ' + expectedName, async () => {
+            const env = {AI_CONFIG_SECRET: 'test-only-'.repeat(5)};
+            const input = defaultAIConfig();
+            input.enabled = true;
+            input.providers = [{id:'p', name:'p', protocol:'openai-compatible', baseUrl:'https://example.org/v1', apiKey:'only-for-tests'}];
+            input.models = [{id:'m', providerId:'p', model:'test', vision:true, structuredOutput:'json'}];
+            input.defaultVisionModelId = 'm';
+            Object.assign(input.capabilities['image.name'], {enabled:true, autoNameOnUpload:true, maxRetries:3, fallbackNameType:'origin'});
+            input.capabilities['image.tags'].autoTagOnUpload = true;
+            const config = await prepareAIConfig(input, defaultAIConfig(), env);
+            let requests = 0, thumbnails = 0, background = 0;
+            const ai = createAIContext(env, {config, fetcher:async () => {
+                requests++;
+                if (!response) throw new Error('network failure');
+                return Response.json({choices:[{message:{content:JSON.stringify(response)}}]});
+            }});
+            const route = await loadFunction('functions/upload/index.js', {
+                ...mocks,
+                chooseName: (e, file, mime, dims, opts) => chooseName(e, file, mime, dims, {
+                    ...opts, ai, makeImage:async () => { thumbnails++; return 'preview'; }
+                }),
+                endUpload: async ctx => { if (!ctx.jointTagsHandled) background++; }
+            });
+            const form = new FormData();
+            form.set('file', new File([png()], 'original.png', {type:'image/png'}));
+            const res = await route.onRequest(context('https://test/upload?uploadChannel=cfr2' + query, form));
+            await Promise.all(waits);
+            assert.equal(res.status, 200);
+            assert.equal((await res.json())[0].src, '/file/' + expectedName);
+            const {metadata} = await db.getWithMetadata(expectedName);
+            assert.deepEqual(metadata.Tags, expectedTags);
+            if (response) assert.equal(metadata.OriginalFileName, 'original.png');
+            assert.deepEqual([thumbnails,requests,background],[1,1,0]);
+        });
+    }
+
+    it('preserves explicit original filenames even with automatic naming available', async () => {
         const route = await loadFunction('functions/upload/index.js', {
             ...mocks, chooseName: async () => assert.fail('vision invoked for ordinary upload')
         });

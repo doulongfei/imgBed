@@ -13,17 +13,17 @@
 
 ## 智能设置与图片试运行
 
-进入 /systemConfig#ai 可切换「功能设置」「模型与服务」「高级设置」。跨页签共享一份草稿，点击顶部保存后生效。上传方式模拟仅用于估算，对上传页的实际选项没有影响。
+进入 /systemConfig#ai 可切换「功能设置」「模型与服务」「高级设置」。跨页签共享一份草稿，点击保存后生效。上传方式模拟仅用于估算，对上传页的实际选项没有影响。
 
 - 首次配置先添加供应商和视觉模型，将模型设为默认，或在两项功能中分别指定。已有配置中显式的 modelId 保留。空 modelId 跟随 defaultVisionModelId，失效时不会切换到其他供应商。修改服务地址需重新输入密钥。
 - 连接测试使用文本请求。图片试运行 POST /api/manage/ai/test?type=image 需要管理员权限，可以在保存或启用前单独测试命名、标签或两者。试运行明确选择两项时，即使关闭了上传自动打标，也会测试两项。仅发送浏览器生成的 JPEG 预览图和当前草稿，不创建文件记录、不修改配置或版本号。供应商可能计费。
 - 高级设置共用 imageInput.maxEdge（256–1024）和 quality（20–90）。命名单次超时和尝试次数只保存一份。界面显示秒，服务端使用毫秒。管理端试运行和文件建议的 JPEG 预览上限为 256 KiB，必要时降低质量。
 
-配置保存在 manage@sysConfig@ai 的 image.name 和 image.tags 能力下。供应商、视觉模型、连接测试、API Key 加密和超时控制共用新版实现。只向上传页公开 aiNamingAvailable。旧 others.aiNaming 不参与推理，保存其他设置时保留原始记录，避免破坏回退。
+配置保存在 manage@sysConfig@ai 的 image.name 和 image.tags 能力下。供应商、视觉模型、连接测试、API Key 加密和超时控制共用新版实现。只向上传页公开 aiNamingAvailable、aiAutoNameOnUpload 和 aiAutoTagOnUpload 三个布尔值。旧 others.aiNaming 不参与推理，保存其他设置时保留原始记录，避免破坏回退。
 
-- 上传选择 uploadNameType=ai 时才生成名称。JPEG、PNG、WebP 限 12 MiB 和 1200 万像素，预览另受 2 MiB 限制。默认使用最大边 512 像素、质量 40 的 JPEG 缩略图。尺寸未知、非图片、模型不可用、超时或输出无效会走备用命名。
+- 开启 image.name.autoNameOnUpload 后，未指定命名方式或 uploadNameType=default 的单文件上传自动命名。旧配置默认关闭，仍可显式选择 ai。origin（含 WebDAV PUT）、index 和 short 沿用原规则。JPEG、PNG、WebP 限 12 MiB 和 1200 万像素，预览另受 2 MiB 限制。默认使用最大边 512 像素、质量 40 的 JPEG 缩略图。尺寸未知、非图片、模型不可用、超时或输出无效会走备用命名。
 - 语言支持自动、中文和英文。名称主体上限 8 至 80 个字符，默认 48。扩展名取自上传文件，目录、重名编号沿用上游。FileName 为最终名称，OriginalFileName 保存原始文件名。KV 元数据较长时优先保留文件定位字段，可能省略原名并减少标签。
-- 同一模型、启用上传自动标签和联合生成时发一个请求。合法空标签也是成功结果。无效标签保留名称并允许原有后台流程补标。不同模型各自执行。独立自动打标与命名共用缩略图规则。无法生成时默认跳过自动打标。仅在手动开启 imageInput.allowOriginalFallback 后，允许独立打标回退到不超过 20 MiB 的原图，包括 GIF 和 AVIF。
+- 同一模型、启用上传自动标签和联合生成时发一个请求。合法空标签也是成功结果。无效标签保留名称。联合请求超时或失败时按备用规则命名，跳过后台补标和重试，避免重复调用。不同模型各自执行。独立自动打标与命名共用缩略图规则。无法生成时默认跳过自动打标。仅在手动开启 imageInput.allowOriginalFallback 后，允许独立打标回退到不超过 20 MiB 的原图，包括 GIF 和 AVIF。
 - 管理端 POST /api/manage/ai/tags?capability=name 复用原来的鉴权、文件检查、预览图和批次上限。返回建议名称主体，前端补扩展名。仅显式保存时更新 FileName，保持文件 ID 和 URL。取消和切换文件时终止请求。
 
 ## 自定义 API

@@ -221,8 +221,11 @@ async function processFileUpload(context, formdata = null) {
     const fileExt = resolveFileExt(fileName, fileType);
 
     // 构建文件ID
-    const naming = url.searchParams.get('uploadNameType') === 'ai'
-        ? await chooseName(context.env, file, fileType, imageDimensions) : {};
+    const mode = url.searchParams.get('uploadNameType') || 'default';
+    // Explicit origin (including WebDAV PUT), index and short names must stay stable.
+    const naming = mode === 'ai' || (mode === 'default' && imageDimensions && ['image/jpeg','image/png','image/webp'].includes(fileType))
+        ? await chooseName(context.env, file, fileType, imageDimensions, { mode }) : {};
+    if (naming.jointAttempted) context.jointTagsHandled = true;
     const fullId = await buildUniqueFileId(context, fileName, fileType, { ...naming, folder: normalizedFolder });
     if (naming.stem) {
         metadata.FileName = fullId.split('/').pop();

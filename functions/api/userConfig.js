@@ -30,8 +30,16 @@ export async function onRequest(context) {
     }
 
     // Never expose provider identities, credentials or prompts on the upload page.
-    try { userConfig.aiNamingAvailable = namingAvailable(await getAIConfig(env), env); }
-    catch { userConfig.aiNamingAvailable = false; }
+    userConfig.aiNamingAvailable = false;
+    userConfig.aiAutoNameOnUpload = false;
+    userConfig.aiAutoTagOnUpload = false;
+    try {
+        const ai = await getAIConfig(env);
+        const tags = ai.capabilities['image.tags'];
+        userConfig.aiNamingAvailable = namingAvailable(ai, env);
+        userConfig.aiAutoNameOnUpload = userConfig.aiNamingAvailable && ai.capabilities['image.name'].autoNameOnUpload === true;
+        userConfig.aiAutoTagOnUpload = !!(ai.enabled && tags?.enabled && tags.autoTagOnUpload);
+    } catch { /* AI is optional. */ }
     userConfig.serverRuntime = env.SERVER_RUNTIME;
     if (env.IMGBED_PREVIEW_KV === '1') {
         userConfig.previewKV = true;
